@@ -38,6 +38,7 @@ const App = () => {
               <Route path="/licenses" element={<MyLicenses />} />
               <Route path="/profile/:username" element={<Profile />} />
             <Route path="/artwork/:id" element={<ArtworkDetail />} />
+            <Route path="/reset-password" element={null} />
             </Routes>
             <AuthModal />
             <NotificationSystem />

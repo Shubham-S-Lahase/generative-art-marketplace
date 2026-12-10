@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { X, Eye, EyeOff } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import api from '../services/api';
 
 const AuthModal = () => {
   const { authModal, setAuthModal, login, register } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [view, setView] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
   const [formData, setFormData] = useState({
     username: '',
@@ -27,13 +30,24 @@ const AuthModal = () => {
     setFormData({ username: '', email: '', password: '', confirmPassword: '', resetToken: '' });
     setError('');
     setInfo('');
+    if (location.pathname === '/reset-password') navigate('/', { replace: true });
   };
 
   React.useEffect(() => {
+    if (location.pathname === '/reset-password') {
+      const resetToken = new URLSearchParams(location.hash.slice(1)).get('token') || '';
+      setAuthModal((current) => ({ ...current, isOpen: true }));
+      setView('reset');
+      setFormData((prev) => ({ ...prev, resetToken, password: '', confirmPassword: '' }));
+      setError(resetToken ? '' : 'This reset link is invalid or incomplete.');
+      setInfo('');
+      return;
+    }
+
     if (authModal.isOpen) {
       setView(authModal.mode === 'register' ? 'register' : 'login');
     }
-  }, [authModal.isOpen, authModal.mode]);
+  }, [authModal.isOpen, authModal.mode, location.hash, location.pathname, setAuthModal]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -44,21 +58,24 @@ const AuthModal = () => {
     try {
       if (view === 'forgot') {
         const res = await api.forgotPassword(formData.email);
-        setInfo(res.message || 'Check your email for reset instructions.');
-        if (res.resetToken) {
-          setInfo(`${res.message} Dev token: ${res.resetToken}`);
-          setFormData((prev) => ({ ...prev, resetToken: res.resetToken }));
-          setView('reset');
-        }
-        setLoading(false);
+        setInfo(res.message || 'If your account exists, we will email reset instructions.');
         return;
       }
 
       if (view === 'reset') {
+        if (!formData.resetToken) {
+          setError('This reset link is invalid or incomplete.');
+          return;
+        }
+        if (formData.password !== formData.confirmPassword) {
+          setError('Passwords do not match');
+          return;
+        }
         await api.resetPassword(formData.resetToken, formData.password);
         setInfo('Password updated. You can sign in now.');
         setView('login');
-        setLoading(false);
+        setFormData((prev) => ({ ...prev, password: '', confirmPassword: '', resetToken: '' }));
+        navigate('/', { replace: true });
         return;
       }
 
@@ -83,8 +100,12 @@ const AuthModal = () => {
       } else {
         setError(result.error || 'Authentication failed');
       }
-    } catch {
-      setError('An unexpected error occurred');
+    } catch (err) {
+      const responseData =
+        typeof err === 'object' && err !== null && 'response' in err
+          ? (err as { response?: { data?: { error?: string } } }).response?.data
+          : undefined;
+      setError(responseData?.error || 'An unexpected error occurred');
     } finally {
       setLoading(false);
     }
@@ -174,6 +195,7 @@ const AuthModal = () => {
                       value={formData.password}
                       onChange={handleInputChange}
                       required
+                      minLength={6}
                       className="block w-full px-3 py-2 pr-10 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white"
                     />
                     <button
@@ -189,16 +211,17 @@ const AuthModal = () => {
 
               {view === 'reset' && (
                 <div>
-                  <label htmlFor="resetToken" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                    Reset token
+                  <label htmlFor="confirmPassword" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    Confirm new password
                   </label>
                   <input
-                    type="text"
-                    id="resetToken"
-                    name="resetToken"
-                    value={formData.resetToken}
+                    type="password"
+                    id="confirmPassword"
+                    name="confirmPassword"
+                    value={formData.confirmPassword}
                     onChange={handleInputChange}
                     required
+                    minLength={6}
                     className="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white"
                   />
                 </div>
@@ -260,7 +283,15 @@ const AuthModal = () => {
                 </p>
               )}
               {(view === 'forgot' || view === 'reset') && (
-                <button type="button" onClick={() => setView('login')} className="text-indigo-600">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setView('login');
+                    setFormData((prev) => ({ ...prev, password: '', confirmPassword: '', resetToken: '' }));
+                    if (location.pathname === '/reset-password') navigate('/', { replace: true });
+                  }}
+                  className="text-indigo-600"
+                >
                   Back to sign in
                 </button>
               )}

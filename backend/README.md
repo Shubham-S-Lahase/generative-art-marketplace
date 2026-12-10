@@ -39,7 +39,7 @@ cd generative-art-marketplace/backend
 go mod tidy
 
 # Copy environment file
-cp .env.example .env
+cp env.example .env
 
 # Edit environment variables
 nano .env
@@ -56,7 +56,24 @@ MONGODB_URI=mongodb://localhost:27017
 MONGODB_DATABASE=generative_art_marketplace
 JWT_SECRET=your-super-secret-jwt-key
 GIN_MODE=debug
+SMTP_HOST=localhost
+SMTP_PORT=1025
+SMTP_USERNAME=
+SMTP_PASSWORD=
+SMTP_FROM=noreply@localhost
+FRONTEND_URL=http://localhost:5173
 ```
+
+Password reset emails use SMTP with STARTTLS for non-local servers. For local
+development, start Mailpit and view captured emails at `http://localhost:8025`:
+
+```bash
+docker run --rm -p 1025:1025 -p 8025:8025 axllent/mailpit
+```
+
+Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, and
+`FRONTEND_URL` for your deployment. The reset token is only sent in the email
+link and is stored as a hash.
 
 ## API Documentation
 

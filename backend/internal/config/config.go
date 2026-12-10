@@ -17,6 +17,12 @@ type Config struct {
 	CookieDomain   string
 	CookieSecure   bool
 	CookieSameSite string
+	SMTPHost       string
+	SMTPPort       string
+	SMTPUsername   string
+	SMTPPassword   string
+	SMTPFrom       string
+	FrontendURL    string
 	// Cloudinary configuration
 	CloudinaryURL       string // CLOUDINARY_URL format: cloudinary://api_key:api_secret@cloud_name
 	CloudinaryCloudName string
@@ -38,6 +44,12 @@ func Load() *Config {
 		CookieSecure:   getEnv("COOKIE_SECURE", "false") == "true",
 		CookieDomain:   getEnv("COOKIE_DOMAIN", ""),
 		CookieSameSite: getEnv("COOKIE_SAMESITE", "lax"),
+		SMTPHost:       getEnv("SMTP_HOST", "localhost"),
+		SMTPPort:       getEnv("SMTP_PORT", "1025"),
+		SMTPUsername:   getEnv("SMTP_USERNAME", ""),
+		SMTPPassword:   getEnv("SMTP_PASSWORD", ""),
+		SMTPFrom:       getEnv("SMTP_FROM", "noreply@localhost"),
+		FrontendURL:    getEnv("FRONTEND_URL", "http://localhost:5173"),
 		// Cloudinary configuration
 		CloudinaryURL:       getEnv("CLOUDINARY_URL", ""),
 		CloudinaryCloudName: getEnv("CLOUDINARY_CLOUD_NAME", ""),
@@ -55,5 +67,3 @@ func getEnv(key, fallback string) string {
 	}
 	return val
 }
-
-

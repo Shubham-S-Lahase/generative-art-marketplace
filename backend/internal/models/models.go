@@ -128,7 +128,7 @@ type Report struct {
 type PasswordReset struct {
 	ID        primitive.ObjectID `bson:"_id,omitempty" json:"id"`
 	Email     string             `bson:"email" json:"email"`
-	Token     string             `bson:"token" json:"token"`
+	TokenHash string             `bson:"tokenHash" json:"tokenHash"`
 	ExpiresAt time.Time          `bson:"expiresAt" json:"expiresAt"`
 	Used      bool               `bson:"used" json:"used"`
 	CreatedAt time.Time          `bson:"createdAt" json:"createdAt"`
