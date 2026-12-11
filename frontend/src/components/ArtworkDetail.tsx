@@ -35,6 +35,7 @@ const ArtworkDetail = () => {
     description: '',
     tags: '',
     isPublic: true,
+    isMature: false,
     marketplace: {
       forSale: false,
       price: 0,
@@ -261,6 +262,7 @@ const ArtworkDetail = () => {
       description: artwork.description || '',
       tags: Array.isArray(artwork.tags) ? artwork.tags.join(', ') : '',
       isPublic: artwork.isPublic !== false,
+      isMature: artwork.isMature === true,
       marketplace: {
         forSale: artwork.marketplace?.forSale || false,
         price: artwork.marketplace?.price || 0,
@@ -280,6 +282,7 @@ const ArtworkDetail = () => {
         description: editData.description,
         tags: editData.tags.split(',').map(t => t.trim()).filter(t => t),
         isPublic: editData.isPublic,
+        isMature: editData.isMature,
         marketplace: editData.marketplace,
         parameters: artwork.parameters || {} // Include existing parameters (required by backend)
       };
@@ -399,6 +402,17 @@ const ArtworkDetail = () => {
                     />
                     <label htmlFor="isPublic" className="text-sm text-gray-700 dark:text-gray-300">Make public</label>
                   </div>
+                  <label className="flex items-start space-x-2">
+                    <input
+                      type="checkbox"
+                      checked={editData.isMature}
+                      onChange={(e) => setEditData({ ...editData, isMature: e.target.checked })}
+                      className="mt-1 rounded"
+                    />
+                    <span className="text-sm text-gray-700 dark:text-gray-300">
+                      Mature content (18+). Hidden from browsing unless a viewer opts in.
+                    </span>
+                  </label>
                   <div className="border-t border-gray-200 dark:border-gray-700 pt-4">
                     <h4 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Marketplace</h4>
                     <div className="space-y-2">

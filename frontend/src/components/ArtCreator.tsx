@@ -42,7 +42,8 @@ const ArtCreator = () => {
     title: '',
     description: '',
     tags: '',
-    isPublic: true
+    isPublic: true,
+    isMature: false,
   });
   const [serverPreview, setServerPreview] = useState('');
   const serverPreviewPublicIdRef = useRef('');
@@ -940,6 +941,7 @@ const ArtCreator = () => {
         imageData: imageData,
         tags: artworkData.tags ? artworkData.tags.split(',').map(tag => tag.trim()).filter(tag => tag) : [],
         isPublic: artworkData.isPublic !== false,
+        isMature: artworkData.isMature,
         remixOf: remixSourceId || undefined,
         marketplace: {
           forSale: false,
@@ -1877,6 +1879,17 @@ const ArtCreator = () => {
                       className="rounded"
                     />
                     <span className="text-sm text-gray-700 dark:text-gray-300">Make public</span>
+                  </label>
+                  <label className="flex items-start space-x-2">
+                    <input
+                      type="checkbox"
+                      checked={artworkData.isMature}
+                      onChange={(e) => setArtworkData((prev) => ({ ...prev, isMature: e.target.checked }))}
+                      className="mt-1 rounded"
+                    />
+                    <span className="text-sm text-gray-700 dark:text-gray-300">
+                      Mature content (18+). Mark artwork with adult themes; it will be hidden from browsing by default.
+                    </span>
                   </label>
                 </div>
               </div>

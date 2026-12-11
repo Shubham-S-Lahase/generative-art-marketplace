@@ -57,8 +57,10 @@ func (h *DiscoveryHandler) GetTrendingTags(c *gin.Context) {
 		limit = 30
 	}
 
+	match := bson.M{"isPublic": true, "tags.0": bson.M{"$exists": true}}
+	applyMatureContentFilter(match, includeMatureContent(c))
 	pipeline := []bson.M{
-		{"$match": bson.M{"isPublic": true, "tags.0": bson.M{"$exists": true}}},
+		{"$match": match},
 		{"$unwind": "$tags"},
 		{"$group": bson.M{
 			"_id":   bson.M{"$toLower": "$tags"},
@@ -228,7 +230,9 @@ func (h *DiscoveryHandler) GetActivityFeed(c *gin.Context) {
 			return title, title != ""
 		}
 		var a models.Artwork
-		err := h.db.Artworks().FindOne(ctx, bson.M{"_id": id, "isPublic": true}).Decode(&a)
+		filter := bson.M{"_id": id, "isPublic": true}
+		applyMatureContentFilter(filter, includeMatureContent(c))
+		err := h.db.Artworks().FindOne(ctx, filter).Decode(&a)
 		if err != nil {
 			artTitles[id] = ""
 			return "", false
@@ -239,7 +243,9 @@ func (h *DiscoveryHandler) GetActivityFeed(c *gin.Context) {
 
 	// New public artworks
 	{
-		cursor, err := h.db.Artworks().Find(ctx, bson.M{"isPublic": true}, options.Find().SetSort(bson.D{{Key: "createdAt", Value: -1}}).SetLimit(fetchLimit))
+		filter := bson.M{"isPublic": true}
+		applyMatureContentFilter(filter, includeMatureContent(c))
+		cursor, err := h.db.Artworks().Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "createdAt", Value: -1}}).SetLimit(fetchLimit))
 		if err == nil {
 			var items []models.Artwork
 			if cursor.All(ctx, &items) == nil {

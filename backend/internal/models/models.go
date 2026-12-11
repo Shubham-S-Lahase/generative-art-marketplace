@@ -83,6 +83,7 @@ type Artwork struct {
 	ImageURL     string              `bson:"imageUrl,omitempty" json:"imageUrl,omitempty"`
 	PreviewURL   string              `bson:"previewUrl,omitempty" json:"previewUrl,omitempty"`
 	IsPublic     bool                `bson:"isPublic" json:"isPublic"`
+	IsMature     bool                `bson:"isMature,omitempty" json:"isMature,omitempty"`
 	IsFeatured   bool                `bson:"isFeatured" json:"isFeatured"`
 	IsVerified   bool                `bson:"isVerified" json:"isVerified"`
 	RemixOfID    *primitive.ObjectID `bson:"remixOf,omitempty" json:"remixOf,omitempty"`
@@ -100,6 +101,7 @@ type CreateArtworkRequest struct {
 	Parameters  map[string]any  `json:"parameters" binding:"required"`
 	Tags        []string        `json:"tags"`
 	IsPublic    bool            `json:"isPublic"`
+	IsMature    bool            `json:"isMature"`
 	Category    string          `json:"category"`
 	RemixOf     string          `json:"remixOf"`
 	ImageData   string          `json:"imageData"` // optional base64 PNG from frontend

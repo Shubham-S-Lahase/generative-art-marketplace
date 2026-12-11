@@ -9,8 +9,8 @@ import (
 
 	"generative-art-marketplace/internal/config"
 	"generative-art-marketplace/internal/models"
-	marketlic "generative-art-marketplace/pkg/marketplace"
 	"generative-art-marketplace/pkg/database"
+	marketlic "generative-art-marketplace/pkg/marketplace"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -40,8 +40,8 @@ func (h *MarketplaceHandler) PurchaseArtwork(c *gin.Context) {
 	}
 
 	var req struct {
-		License          string `json:"license" binding:"required"`
-		IdempotencyKey   string `json:"idempotencyKey"`
+		License        string `json:"license" binding:"required"`
+		IdempotencyKey string `json:"idempotencyKey"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -73,6 +73,10 @@ func (h *MarketplaceHandler) PurchaseArtwork(c *gin.Context) {
 	art, err := h.loadArtwork(artworkID)
 	if err != nil {
 		h.artworkError(c, err)
+		return
+	}
+	if !viewerCanAccessMatureArtwork(c, art) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Artwork not found"})
 		return
 	}
 	if err := h.validatePurchaseEligibility(art, userID, req.License); err != nil {
@@ -126,6 +130,10 @@ func (h *MarketplaceHandler) GetCheckoutQuote(c *gin.Context) {
 		h.artworkError(c, err)
 		return
 	}
+	if !viewerCanAccessMatureArtwork(c, art) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Artwork not found"})
+		return
+	}
 	if err := h.validatePurchaseEligibility(art, userID, license); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -153,7 +161,7 @@ func (h *MarketplaceHandler) GetMyLicenses(c *gin.Context) {
 	if !ok {
 		return
 	}
-	purchases, err := h.fetchPurchases(bson.M{"buyerId": userID}, 100)
+	purchases, err := h.fetchPurchases(bson.M{"buyerId": userID}, 100, includeMatureContent(c))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load licenses"})
 		return
@@ -200,7 +208,7 @@ func (h *MarketplaceHandler) GetMySales(c *gin.Context) {
 		ids[i] = a.ID
 	}
 
-	purchases, err := h.fetchPurchases(bson.M{"artworkId": bson.M{"$in": ids}}, 200)
+	purchases, err := h.fetchPurchases(bson.M{"artworkId": bson.M{"$in": ids}}, 200, true)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load sales"})
 		return
@@ -256,6 +264,10 @@ func (h *MarketplaceHandler) DownloadArtwork(c *gin.Context) {
 		h.artworkError(c, err)
 		return
 	}
+	if !viewerCanAccessMatureArtwork(c, art) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Artwork not found"})
+		return
+	}
 
 	url := art.ImageURL
 	if url == "" {
@@ -267,8 +279,8 @@ func (h *MarketplaceHandler) DownloadArtwork(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"downloadUrl": url,
-		"license":     license,
+		"downloadUrl":  url,
+		"license":      license,
 		"licenseTerms": marketlic.TermsFor(license),
 	})
 }
@@ -414,7 +426,7 @@ func (h *MarketplaceHandler) buyerLicenseForArtwork(artworkID, buyerID primitive
 }
 
 func (h *MarketplaceHandler) listPurchasesForBuyer(c *gin.Context, buyerID primitive.ObjectID) {
-	purchases, err := h.fetchPurchases(bson.M{"buyerId": buyerID}, 100)
+	purchases, err := h.fetchPurchases(bson.M{"buyerId": buyerID}, 100, includeMatureContent(c))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load purchases"})
 		return
@@ -422,7 +434,7 @@ func (h *MarketplaceHandler) listPurchasesForBuyer(c *gin.Context, buyerID primi
 	c.JSON(http.StatusOK, purchases)
 }
 
-func (h *MarketplaceHandler) fetchPurchases(filter bson.M, limit int64) ([]purchaseWithArtwork, error) {
+func (h *MarketplaceHandler) fetchPurchases(filter bson.M, limit int64, includeMature bool) ([]purchaseWithArtwork, error) {
 	opts := options.Find().SetSort(bson.M{"createdAt": -1}).SetLimit(limit)
 	cursor, err := h.db.Purchases().Find(context.TODO(), filter, opts)
 	if err != nil {
@@ -438,6 +450,9 @@ func (h *MarketplaceHandler) fetchPurchases(filter bson.M, limit int64) ([]purch
 		item := purchaseWithArtwork{Purchase: p}
 		var art models.Artwork
 		if err := h.db.Artworks().FindOne(context.TODO(), bson.M{"_id": p.ArtworkID}).Decode(&art); err == nil {
+			if art.IsMature && !includeMature {
+				continue
+			}
 			username := ""
 			var user models.User
 			if err := h.db.Users().FindOne(context.TODO(), bson.M{"_id": art.UserID}).Decode(&user); err == nil {

@@ -10,6 +10,7 @@ High-performance Go backend for the generative art marketplace.
 - **WebSocket Support** for real-time collaboration
 - **Middleware Stack** for auth, CORS, and logging
 - **Clean Architecture** with separation of concerns
+- **Mature-content tagging and opt-in filtering** across public artwork browsing
 
 ## Tech Stack
 

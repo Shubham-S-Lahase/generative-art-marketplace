@@ -118,6 +118,11 @@ const ArtworkCard = ({
               )}
             </div>
           </div>
+          {artwork.isMature && (
+            <span className="absolute left-3 top-3 bg-red-700 text-white px-2 py-1 rounded-full text-xs font-semibold">
+              18+
+            </span>
+          )}
         </div>
       </div>
 

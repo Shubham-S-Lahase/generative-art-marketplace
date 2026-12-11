@@ -8,6 +8,7 @@ import { useAuth } from '../hooks/useAuth';
 import { normalizeArtworkCards } from '../utils/artworks';
 import { getLocalRecentlyViewedIds } from '../utils/recentlyViewed';
 import { getImageUrl } from '../utils/helpers';
+import { getMatureContentPreference, setMatureContentPreference } from '../utils/matureContent';
 import type { Artwork, TrendingTag, PopularSearch, SavedSearch, SavedSearchFilters } from '../types';
 import {
   getLocalSavedSearches,
@@ -39,6 +40,7 @@ const Gallery = () => {
   const [recentlyViewed, setRecentlyViewed] = useState<Artwork[]>([]);
   const [colorFilter, setColorFilter] = useState<string | null>(null);
   const [colorTolerance, setColorTolerance] = useState(35);
+  const [includeMature, setIncludeMature] = useState(getMatureContentPreference);
   const limit = 12;
 
   const colorPresets = [
@@ -74,6 +76,7 @@ const Gallery = () => {
     feedMode,
     color: colorFilter || undefined,
     colorTolerance: colorFilter ? colorTolerance : undefined,
+    includeMature,
   });
 
   const applyFilters = (filters: SavedSearchFilters) => {
@@ -81,6 +84,9 @@ const Gallery = () => {
     setSelectedTags(filters.tags || '');
     setSelectedCategory(filters.category || 'all');
     setColorFilter(filters.color || null);
+    const showMature = filters.includeMature === true;
+    setIncludeMature(showMature);
+    setMatureContentPreference(showMature);
     if (filters.colorTolerance != null) setColorTolerance(filters.colorTolerance);
     if (filters.feedMode) setFeedMode(filters.feedMode as FeedMode);
   };
@@ -101,7 +107,7 @@ const Gallery = () => {
   useEffect(() => {
     api.getTrendingTags(12).then((data) => setTrendingTags(Array.isArray(data) ? data : [])).catch(() => {});
     api.getPopularSearches(8).then((data) => setPopularSearches(Array.isArray(data) ? data : [])).catch(() => {});
-  }, []);
+  }, [includeMature]);
 
   useEffect(() => {
     loadSavedSearches();
@@ -129,7 +135,7 @@ const Gallery = () => {
       }
     };
     loadRecent();
-  }, [currentUser]);
+  }, [currentUser, includeMature]);
 
   const loadArtworks = useCallback(
     async (pageNum: number, append: boolean) => {
@@ -141,11 +147,11 @@ const Gallery = () => {
         let more = false;
 
         if (feedMode === 'trending') {
-          const data = await api.getTrendingArtworks(limit * pageNum);
+          const data = await api.getTrendingArtworks(limit * pageNum, includeMature);
           items = normalizeArtworkCards(Array.isArray(data) ? data : []);
           more = false;
         } else if (feedMode === 'featured') {
-          const data = await api.getFeaturedArtworks(limit * pageNum);
+          const data = await api.getFeaturedArtworks(limit * pageNum, includeMature);
           items = normalizeArtworkCards(Array.isArray(data) ? data : []);
           more = false;
         } else if (colorFilter) {
@@ -154,6 +160,7 @@ const Gallery = () => {
             tolerance: colorTolerance,
             page: pageNum,
             limit,
+            includeMature,
           });
           items = normalizeArtworkCards(result.items);
           more = result.hasMore;
@@ -165,6 +172,7 @@ const Gallery = () => {
             sort: feedMode === 'likes' ? 'likes' : feedMode === 'recent' ? 'recent' : 'popular',
             page: pageNum,
             limit,
+            includeMature,
           });
           if (pageNum === 1 && (searchQuery.trim() || selectedTags)) {
             api
@@ -190,7 +198,7 @@ const Gallery = () => {
         setLoadingMore(false);
       }
     },
-    [searchQuery, selectedTags, selectedCategory, feedMode, colorFilter, colorTolerance]
+    [searchQuery, selectedTags, selectedCategory, feedMode, colorFilter, colorTolerance, includeMature]
   );
 
   const handleSaveSearch = async () => {
@@ -247,6 +255,27 @@ const Gallery = () => {
           <p className="text-gray-600 dark:text-gray-300">
             Explore generative art — filter, bookmark, and open fullscreen previews
           </p>
+        </div>
+
+        <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+          <label className="flex items-start gap-3">
+            <input
+              type="checkbox"
+              checked={includeMature}
+              onChange={(event) => {
+                const enabled = event.target.checked;
+                setIncludeMature(enabled);
+                setMatureContentPreference(enabled);
+              }}
+              className="mt-1 rounded border-amber-500 text-indigo-600"
+            />
+            <span>
+              <span className="block text-sm font-semibold">Show mature content (18+)</span>
+              <span className="block text-sm">
+                Only turn this on if you are an adult. Mature artwork is hidden unless you opt in.
+              </span>
+            </span>
+          </label>
         </div>
 
         {recentlyViewed.length > 0 && !colorFilter && (

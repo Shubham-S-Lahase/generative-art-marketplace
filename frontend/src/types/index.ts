@@ -92,6 +92,7 @@ export interface Artwork {
   likedBy?: string[];
   isFeatured?: boolean;
   isVerified?: boolean;
+  isMature?: boolean;
   bookmarked?: boolean;
   remixOf?: string;
   remixOfTitle?: string;
@@ -236,6 +237,7 @@ export interface SavedSearchFilters {
   feedMode?: string;
   color?: string;
   colorTolerance?: number;
+  includeMature?: boolean;
 }
 
 export interface SavedSearch {

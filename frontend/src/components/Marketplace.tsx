@@ -5,6 +5,7 @@ import { useAuth } from '../hooks/useAuth';
 import api from '../services/api';
 import { getImageUrl } from '../utils/helpers';
 import { normalizeArtworkCards } from '../utils/artworks';
+import { getMatureContentPreference, setMatureContentPreference } from '../utils/matureContent';
 import ArtworkLightbox from './ArtworkLightbox';
 import MockCheckoutModal from './MockCheckoutModal';
 import { isSameUser } from '../utils/userId';
@@ -29,6 +30,7 @@ const Marketplace = () => {
   const [loadingMore, setLoadingMore] = useState(false);
   const [bookmarkIds, setBookmarkIds] = useState<Set<string>>(new Set());
   const [lightboxArtwork, setLightboxArtwork] = useState(null);
+  const [includeMature, setIncludeMature] = useState(getMatureContentPreference);
   const limit = 12;
 
   const loadOwnedArtworks = useCallback(async () => {
@@ -62,7 +64,7 @@ const Marketplace = () => {
   useEffect(() => {
     setPage(1);
     loadMarketplaceArtworks(1, false);
-  }, [filters]);
+  }, [filters, includeMature]);
 
   const priceParams = () => {
     switch (filters.priceRange) {
@@ -89,6 +91,7 @@ const Marketplace = () => {
         dateTo: filters.dateTo || undefined,
         page: pageNum,
         limit,
+        includeMature,
         sort:
           filters.sortBy === 'price-low'
             ? 'price-asc'
@@ -213,6 +216,23 @@ const Marketplace = () => {
             <Filter className="h-5 w-5 text-gray-400 shrink-0" />
             <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Filters</span>
           </div>
+
+          <label className="mb-4 flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+            <input
+              type="checkbox"
+              checked={includeMature}
+              onChange={(event) => {
+                const enabled = event.target.checked;
+                setIncludeMature(enabled);
+                setMatureContentPreference(enabled);
+              }}
+              className="mt-1 rounded border-amber-500 text-indigo-600"
+            />
+            <span>
+              <span className="block text-sm font-semibold">Show mature content (18+)</span>
+              <span className="block text-sm">Only turn this on if you are an adult.</span>
+            </span>
+          </label>
 
           <div className="flex flex-wrap gap-3 items-end">
             <select

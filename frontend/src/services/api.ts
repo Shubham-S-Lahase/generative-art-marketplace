@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { buildGetCacheKey, clearDedupCache, dedupedRequest } from './requestDedup';
 import { normalizeArtworkList, type ArtworkListResult } from '../utils/artworks';
+import { getMatureContentPreference } from '../utils/matureContent';
 
 const client = axios.create({
   baseURL: '/api/v1',
@@ -48,19 +49,20 @@ const api = {
   },
 
   // Artworks
-  async getArtworks(params = {}): Promise<ArtworkListResult> {
-    const key = buildGetCacheKey('artworks', params);
+  async getArtworks(params: Record<string, unknown> = {}): Promise<ArtworkListResult> {
+    const requestParams = { ...params, includeMature: params.includeMature ?? getMatureContentPreference() };
+    const key = buildGetCacheKey('artworks', requestParams);
     return dedupedRequest(key, async () => {
-      const res = await client.get('/artworks', { params });
+      const res = await client.get('/artworks', { params: requestParams });
       return normalizeArtworkList(res.data);
     });
   },
-  async getTrendingArtworks(limit = 20) {
-    const res = await client.get('/artworks/trending', { params: { limit } });
+  async getTrendingArtworks(limit = 20, includeMature = getMatureContentPreference()) {
+    const res = await client.get('/artworks/trending', { params: { limit, includeMature } });
     return res.data;
   },
-  async getFeaturedArtworks(limit = 20) {
-    const res = await client.get('/artworks/featured', { params: { limit } });
+  async getFeaturedArtworks(limit = 20, includeMature = getMatureContentPreference()) {
+    const res = await client.get('/artworks/featured', { params: { limit, includeMature } });
     return res.data;
   },
   async searchArtworksByColor(params: {
@@ -68,6 +70,7 @@ const api = {
     tolerance?: number;
     page?: number;
     limit?: number;
+    includeMature?: boolean;
   }): Promise<ArtworkListResult> {
     const key = buildGetCacheKey('artworks/search/by-color', params);
     return dedupedRequest(key, async () => {
@@ -76,13 +79,16 @@ const api = {
     });
   },
   async getArtwork(id) {
-    return dedupedRequest(`artworks/${id}`, async () => {
-      const res = await client.get(`/artworks/${id}`);
+    const includeMature = getMatureContentPreference();
+    return dedupedRequest(`artworks/${id}:${includeMature}`, async () => {
+      const res = await client.get(`/artworks/${id}`, { params: { includeMature } });
       return res.data;
     });
   },
   async getSimilarArtworks(id: string, limit = 8) {
-    const res = await client.get(`/artworks/${id}/similar`, { params: { limit } });
+    const res = await client.get(`/artworks/${id}/similar`, {
+      params: { limit, includeMature: getMatureContentPreference() },
+    });
     return res.data;
   },
   async recordArtworkView(id) {
@@ -120,8 +126,11 @@ const api = {
     return res.data;
   },
   async getComments(id) {
-    return dedupedRequest(`artworks/${id}/comments`, async () => {
-      const res = await client.get(`/artworks/${id}/comments`);
+    const includeMature = getMatureContentPreference();
+    return dedupedRequest(`artworks/${id}/comments:${includeMature}`, async () => {
+      const res = await client.get(`/artworks/${id}/comments`, {
+        params: { includeMature },
+      });
       return res.data;
     });
   },
@@ -143,18 +152,22 @@ const api = {
   },
   async getCheckoutQuote(id, license) {
     const res = await client.get(`/artworks/${id}/checkout-quote`, {
-      params: { license },
+      params: { license, includeMature: getMatureContentPreference() },
     });
     return res.data;
   },
   async purchaseArtwork(id, license, idempotencyKey = null) {
     const body: { license: string; idempotencyKey?: string } = { license };
     if (idempotencyKey) body.idempotencyKey = idempotencyKey;
-    const res = await client.post(`/artworks/${id}/purchase`, body);
+    const res = await client.post(`/artworks/${id}/purchase`, body, {
+      params: { includeMature: getMatureContentPreference() },
+    });
     return res.data;
   },
   async getMyPurchases() {
-    const res = await client.get('/me/purchases');
+    const res = await client.get('/me/purchases', {
+      params: { includeMature: getMatureContentPreference() },
+    });
     return res.data;
   },
   async getMySales() {
@@ -162,7 +175,9 @@ const api = {
     return res.data;
   },
   async getMyLicenses() {
-    const res = await client.get('/me/licenses');
+    const res = await client.get('/me/licenses', {
+      params: { includeMature: getMatureContentPreference() },
+    });
     return res.data;
   },
   async getArtworkOwnership(id) {
@@ -170,7 +185,9 @@ const api = {
     return res.data;
   },
   async downloadArtwork(id) {
-    const res = await client.get(`/artworks/${id}/download`);
+    const res = await client.get(`/artworks/${id}/download`, {
+      params: { includeMature: getMatureContentPreference() },
+    });
     return res.data;
   },
   async generatePreview(parameters) {
@@ -198,15 +215,21 @@ const api = {
     return res.data;
   },
   async getUserLikedArtworks(username) {
-    const res = await client.get(`/users/${username}/liked`);
+    const res = await client.get(`/users/${username}/liked`, {
+      params: { includeMature: getMatureContentPreference() },
+    });
     return res.data;
   },
   async getUserCollections(username) {
-    const res = await client.get(`/users/${username}/collections`);
+    const res = await client.get(`/users/${username}/collections`, {
+      params: { includeMature: getMatureContentPreference() },
+    });
     return res.data;
   },
   async getUserArtworks(username) {
-    const res = await client.get(`/users/${username}/artworks`);
+    const res = await client.get(`/users/${username}/artworks`, {
+      params: { includeMature: getMatureContentPreference() },
+    });
     return res.data;
   },
   async searchUsers(q: string) {
@@ -272,11 +295,15 @@ const api = {
     return res.data;
   },
   async getRecentlyViewed(limit = 12) {
-    const res = await client.get('/me/recently-viewed', { params: { limit } });
+    const res = await client.get('/me/recently-viewed', {
+      params: { limit, includeMature: getMatureContentPreference() },
+    });
     return res.data;
   },
   async getTrendingTags(limit = 12) {
-    const res = await client.get('/discovery/trending-tags', { params: { limit } });
+    const res = await client.get('/discovery/trending-tags', {
+      params: { limit, includeMature: getMatureContentPreference() },
+    });
     return res.data;
   },
   async getPopularSearches(limit = 8) {
@@ -284,7 +311,9 @@ const api = {
     return res.data;
   },
   async getActivityFeed(limit = 30) {
-    const res = await client.get('/discovery/activity', { params: { limit } });
+    const res = await client.get('/discovery/activity', {
+      params: { limit, includeMature: getMatureContentPreference() },
+    });
     return res.data;
   },
   async recordSearch(payload: { query?: string; tags?: string; category?: string }) {

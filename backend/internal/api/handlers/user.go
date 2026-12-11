@@ -15,11 +15,11 @@ import (
 	"generative-art-marketplace/pkg/generator"
 
 	"github.com/gin-gonic/gin"
-	"golang.org/x/crypto/bcrypt"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type UserHandler struct {
@@ -190,7 +190,7 @@ func (h *UserHandler) purgeUserData(ctx context.Context, uid primitive.ObjectID)
 		_, _ = h.db.Artworks().UpdateMany(ctx, bson.M{"_id": bson.M{"$in": keep}}, bson.M{
 			"$set": bson.M{
 				"marketplace.forSale": false,
-				"updatedAt":         time.Now(),
+				"updatedAt":           time.Now(),
 			},
 		})
 	}
@@ -353,6 +353,7 @@ func (h *UserHandler) GetUserArtworks(c *gin.Context) {
 	filter := bson.M{"userId": user.ID}
 	if !h.isViewerOwner(c, user.ID) {
 		filter["isPublic"] = true
+		applyMatureContentFilter(filter, includeMatureContent(c))
 	}
 
 	cursor, err := h.db.Artworks().Find(context.TODO(), filter, options.Find().SetSort(bson.M{"createdAt": -1}))
@@ -385,7 +386,7 @@ func (h *UserHandler) GetUserLikedArtworks(c *gin.Context) {
 	}
 
 	onlyPublic := !h.isViewerOwner(c, user.ID)
-	artworks, err := h.fetchArtworksByIDs(artworkIDs, onlyPublic)
+	artworks, err := h.fetchArtworksByIDs(artworkIDs, onlyPublic, !onlyPublic || includeMatureContent(c))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load liked artworks"})
 		return
@@ -411,7 +412,7 @@ func (h *UserHandler) GetUserCollections(c *gin.Context) {
 		return
 	}
 
-	artworks, err := h.fetchArtworksByIDs(artworkIDs, false)
+	artworks, err := h.fetchArtworksByIDs(artworkIDs, false, true)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load collections"})
 		return
@@ -730,10 +731,10 @@ func (h *UserHandler) GetAnalytics(c *gin.Context) {
 	}
 
 	analytics := gin.H{
-		"topArtworks":    top,
-		"chartData":      chartData,
+		"topArtworks":     top,
+		"chartData":       chartData,
 		"viewsTimeSeries": viewsSeries,
-		"engagementRate": engagementRate,
+		"engagementRate":  engagementRate,
 	}
 
 	c.JSON(http.StatusOK, analytics)
@@ -902,10 +903,12 @@ func (h *UserHandler) GetMyRecentlyViewed(c *gin.Context) {
 		return
 	}
 
-	artCursor, err := h.db.Artworks().Find(context.TODO(), bson.M{
+	artworkFilter := bson.M{
 		"_id":      bson.M{"$in": artworkIDs},
 		"isPublic": true,
-	})
+	}
+	applyMatureContentFilter(artworkFilter, includeMatureContent(c))
+	artCursor, err := h.db.Artworks().Find(context.TODO(), artworkFilter)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load artworks"})
 		return
@@ -1152,7 +1155,7 @@ func (h *UserHandler) bookmarkedArtworkIDsForUser(userID primitive.ObjectID) ([]
 	return ids, nil
 }
 
-func (h *UserHandler) fetchArtworksByIDs(ids []primitive.ObjectID, onlyPublic bool) ([]models.Artwork, error) {
+func (h *UserHandler) fetchArtworksByIDs(ids []primitive.ObjectID, onlyPublic, includeMature bool) ([]models.Artwork, error) {
 	if len(ids) == 0 {
 		return []models.Artwork{}, nil
 	}
@@ -1160,6 +1163,7 @@ func (h *UserHandler) fetchArtworksByIDs(ids []primitive.ObjectID, onlyPublic bo
 	filter := bson.M{"_id": bson.M{"$in": ids}}
 	if onlyPublic {
 		filter["isPublic"] = true
+		applyMatureContentFilter(filter, includeMature)
 	}
 
 	cursor, err := h.db.Artworks().Find(context.TODO(), filter)

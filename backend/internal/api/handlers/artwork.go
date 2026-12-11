@@ -131,6 +131,28 @@ func (h *ArtworkHandler) maybeMarkVerified(artwork *models.Artwork) {
 	}
 }
 
+func includeMatureContent(c *gin.Context) bool {
+	return c.Query("includeMature") == "true"
+}
+
+func applyMatureContentFilter(filter bson.M, includeMature bool) {
+	if !includeMature {
+		filter["isMature"] = bson.M{"$ne": true}
+	}
+}
+
+func viewerCanAccessMatureArtwork(c *gin.Context, artwork models.Artwork) bool {
+	if !artwork.IsMature || includeMatureContent(c) {
+		return true
+	}
+	viewerID, exists := c.Get("userID")
+	if !exists {
+		return false
+	}
+	userObjectID, ok := viewerID.(primitive.ObjectID)
+	return ok && userObjectID == artwork.UserID
+}
+
 func (h *ArtworkHandler) GetArtworks(c *gin.Context) {
 	// Parse query parameters
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
@@ -160,6 +182,7 @@ func (h *ArtworkHandler) GetArtworks(c *gin.Context) {
 
 	// Build filter
 	filter := bson.M{"isPublic": true}
+	applyMatureContentFilter(filter, includeMatureContent(c))
 	if idsParam != "" {
 		idParts := strings.Split(idsParam, ",")
 		oids := make([]primitive.ObjectID, 0, len(idParts))
@@ -304,6 +327,10 @@ func (h *ArtworkHandler) GetArtwork(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
 		return
 	}
+	if !viewerCanAccessMatureArtwork(c, artwork) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Artwork not found"})
+		return
+	}
 
 	// Populate username (view count is incremented via POST /artworks/:id/view)
 	h.maybeMarkVerified(&artwork)
@@ -338,6 +365,10 @@ func (h *ArtworkHandler) GetSimilarArtworks(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Artwork not found"})
 			return
 		}
+		if !viewerCanAccessMatureArtwork(c, source) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Artwork not found"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
 		return
 	}
@@ -363,6 +394,7 @@ func (h *ArtworkHandler) GetSimilarArtworks(c *gin.Context) {
 		"_id":      bson.M{"$ne": objectID},
 		"$or":      conditions,
 	}
+	applyMatureContentFilter(filter, includeMatureContent(c))
 
 	cursor, err := h.db.Artworks().Find(context.TODO(), filter, options.Find().SetLimit(120).SetSort(bson.M{"metrics.likes": -1}))
 	if err != nil {
@@ -617,14 +649,15 @@ func (h *ArtworkHandler) CreateArtwork(c *gin.Context) {
 		Parameters:   req.Parameters,
 		ColorBuckets: colorBucketsFromParams(req.Parameters),
 		Tags:         req.Tags,
-		IsPublic:    req.IsPublic,
-		Category:    req.Category,
-		RemixOfID:   remixOfID,
-		Marketplace: req.Marketplace,
-		IsFeatured:  false,
-		IsVerified:  false,
-		ImageURL:    imagePath,
-		PreviewURL:  imagePath,
+		IsPublic:     req.IsPublic,
+		IsMature:     req.IsMature,
+		Category:     req.Category,
+		RemixOfID:    remixOfID,
+		Marketplace:  req.Marketplace,
+		IsFeatured:   false,
+		IsVerified:   false,
+		ImageURL:     imagePath,
+		PreviewURL:   imagePath,
 		Metrics: models.ArtworkMetrics{
 			Views:     0,
 			Likes:     0,
@@ -648,39 +681,39 @@ func (h *ArtworkHandler) CreateArtwork(c *gin.Context) {
 
 func (h *ArtworkHandler) persistImage(req models.CreateArtworkRequest) (string, error) {
 	ctx := context.Background()
-	
+
 	if h.cloudinary == nil {
 		return "", fmt.Errorf("Cloudinary service is not initialized")
 	}
-	
-		var imageData []byte
-		var err error
 
-		if strings.TrimSpace(req.ImageData) != "" {
-			// Decode base64 image data
-			imageData, err = generator.DecodeBase64ToBytes(req.ImageData)
-			if err != nil {
-				return "", err
-			}
-		} else {
-			// Generate image server-side
-			params := generator.Params{
-				Colors:     extractColors(req.Parameters),
-				Pattern:    getString(req.Parameters, "pattern", "random"),
-				Complexity: getInt(req.Parameters, "complexity", 5),
-				Seed:       int64(getInt(req.Parameters, "seed", int(time.Now().Unix()))),
-			}
-			imageData, err = generator.GeneratePNGBytes(params)
-			if err != nil {
-				return "", err
-			}
-		}
+	var imageData []byte
+	var err error
 
-		uploaded, err := h.cloudinary.UploadImage(ctx, imageData, "artworks")
+	if strings.TrimSpace(req.ImageData) != "" {
+		// Decode base64 image data
+		imageData, err = generator.DecodeBase64ToBytes(req.ImageData)
 		if err != nil {
 			return "", err
 		}
-		return uploaded.URL, nil
+	} else {
+		// Generate image server-side
+		params := generator.Params{
+			Colors:     extractColors(req.Parameters),
+			Pattern:    getString(req.Parameters, "pattern", "random"),
+			Complexity: getInt(req.Parameters, "complexity", 5),
+			Seed:       int64(getInt(req.Parameters, "seed", int(time.Now().Unix()))),
+		}
+		imageData, err = generator.GeneratePNGBytes(params)
+		if err != nil {
+			return "", err
+		}
+	}
+
+	uploaded, err := h.cloudinary.UploadImage(ctx, imageData, "artworks")
+	if err != nil {
+		return "", err
+	}
+	return uploaded.URL, nil
 }
 
 func (h *ArtworkHandler) persistPreviewImage(req models.CreateArtworkRequest) (cloudinary.UploadResult, error) {
@@ -803,6 +836,7 @@ func (h *ArtworkHandler) UpdateArtwork(c *gin.Context) {
 			"colorBuckets": colorBucketsFromParams(req.Parameters),
 			"tags":         req.Tags,
 			"isPublic":     req.IsPublic,
+			"isMature":     req.IsMature,
 			"marketplace":  req.Marketplace,
 			"updatedAt":    time.Now(),
 		},
@@ -965,10 +999,12 @@ func (h *ArtworkHandler) GetFeaturedArtworks(c *gin.Context) {
 	opts.SetLimit(int64(limit))
 	opts.SetSort(bson.M{"createdAt": -1})
 
-	cursor, err := h.db.Artworks().Find(context.TODO(), bson.M{
+	filter := bson.M{
 		"isPublic":   true,
 		"isFeatured": true,
-	}, opts)
+	}
+	applyMatureContentFilter(filter, includeMatureContent(c))
+	cursor, err := h.db.Artworks().Find(context.TODO(), filter, opts)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch featured artworks"})
 		return
@@ -993,9 +1029,11 @@ func (h *ArtworkHandler) GetTrendingArtworks(c *gin.Context) {
 	opts.SetLimit(int64(limit))
 	opts.SetSort(bson.M{"metrics.views": -1})
 
-	cursor, err := h.db.Artworks().Find(context.TODO(), bson.M{
+	filter := bson.M{
 		"isPublic": true,
-	}, opts)
+	}
+	applyMatureContentFilter(filter, includeMatureContent(c))
+	cursor, err := h.db.Artworks().Find(context.TODO(), filter, opts)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch trending artworks"})
 		return
@@ -1028,6 +1066,7 @@ func (h *ArtworkHandler) SearchArtworks(c *gin.Context) {
 			{"tags": bson.M{"$in": []string{query}}},
 		},
 	}
+	applyMatureContentFilter(filter, includeMatureContent(c))
 
 	cursor, err := h.db.Artworks().Find(context.TODO(), filter)
 	if err != nil {
@@ -1091,6 +1130,7 @@ func (h *ArtworkHandler) SearchArtworksByColor(c *gin.Context) {
 			{"parameters.colors": bson.M{"$exists": true}},
 		},
 	}
+	applyMatureContentFilter(filter, includeMatureContent(c))
 
 	cursor, err := h.db.Artworks().Find(context.TODO(), filter, options.Find().SetSort(bson.M{"createdAt": -1}))
 	if err != nil {
@@ -1134,13 +1174,13 @@ func (h *ArtworkHandler) SearchArtworksByColor(c *gin.Context) {
 
 	result := h.enrichForViewer(c, h.populateUsernames(pageItems))
 	c.JSON(http.StatusOK, gin.H{
-		"items":      result,
-		"total":      total,
-		"page":       page,
-		"limit":      limit,
-		"hasMore":    int64(page*limit) < total,
-		"color":      colorHex,
-		"tolerance":  tolerance,
+		"items":     result,
+		"total":     total,
+		"page":      page,
+		"limit":     limit,
+		"hasMore":   int64(page*limit) < total,
+		"color":     colorHex,
+		"tolerance": tolerance,
 	})
 }
 
@@ -1149,6 +1189,21 @@ func (h *ArtworkHandler) GetComments(c *gin.Context) {
 	objectID, err := primitive.ObjectIDFromHex(artworkID)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid artwork ID"})
+		return
+	}
+
+	var artwork models.Artwork
+	err = h.db.Artworks().FindOne(context.TODO(), bson.M{"_id": objectID}).Decode(&artwork)
+	if err == mongo.ErrNoDocuments {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Artwork not found"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+		return
+	}
+	if !viewerCanAccessMatureArtwork(c, artwork) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Artwork not found"})
 		return
 	}
 
