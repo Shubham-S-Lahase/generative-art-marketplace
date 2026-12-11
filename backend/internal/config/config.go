@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"strings"
 	"time"
 )
 
@@ -23,6 +24,7 @@ type Config struct {
 	SMTPPassword   string
 	SMTPFrom       string
 	FrontendURL    string
+	AdminEmails    []string
 	// Cloudinary configuration
 	CloudinaryURL       string // CLOUDINARY_URL format: cloudinary://api_key:api_secret@cloud_name
 	CloudinaryCloudName string
@@ -50,6 +52,7 @@ func Load() *Config {
 		SMTPPassword:   getEnv("SMTP_PASSWORD", ""),
 		SMTPFrom:       getEnv("SMTP_FROM", "noreply@localhost"),
 		FrontendURL:    getEnv("FRONTEND_URL", "http://localhost:5173"),
+		AdminEmails:    splitEmails(os.Getenv("ADMIN_EMAILS")),
 		// Cloudinary configuration
 		CloudinaryURL:       getEnv("CLOUDINARY_URL", ""),
 		CloudinaryCloudName: getEnv("CLOUDINARY_CLOUD_NAME", ""),
@@ -58,6 +61,29 @@ func Load() *Config {
 	}
 
 	return cfg
+}
+
+func (c *Config) IsAdminEmail(email string) bool {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" {
+		return false
+	}
+	for _, adminEmail := range c.AdminEmails {
+		if email == adminEmail {
+			return true
+		}
+	}
+	return false
+}
+
+func splitEmails(value string) []string {
+	var emails []string
+	for _, email := range strings.Split(value, ",") {
+		if email = strings.ToLower(strings.TrimSpace(email)); email != "" {
+			emails = append(emails, email)
+		}
+	}
+	return emails
 }
 
 func getEnv(key, fallback string) string {

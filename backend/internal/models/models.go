@@ -10,6 +10,7 @@ type User struct {
 	ID                primitive.ObjectID `bson:"_id,omitempty" json:"id"`
 	Username          string             `bson:"username" json:"username"`
 	Email             string             `bson:"email" json:"email"`
+	IsAdmin           bool               `bson:"-" json:"isAdmin,omitempty"`
 	Password          string             `bson:"password,omitempty" json:"-"`
 	Bio               string             `bson:"bio,omitempty" json:"bio,omitempty"`
 	AvatarURL         string             `bson:"avatarUrl,omitempty" json:"avatarUrl,omitempty"`
@@ -125,6 +126,11 @@ type Report struct {
 	Reason     string             `bson:"reason" json:"reason"`
 	Details    string             `bson:"details,omitempty" json:"details,omitempty"`
 	CreatedAt  time.Time          `bson:"createdAt" json:"createdAt"`
+	Status     string             `bson:"status,omitempty" json:"status,omitempty"`
+	Action     string             `bson:"action,omitempty" json:"action,omitempty"`
+	ReviewNote string             `bson:"reviewNote,omitempty" json:"reviewNote,omitempty"`
+	ReviewedBy primitive.ObjectID `bson:"reviewedBy,omitempty" json:"reviewedBy,omitempty"`
+	ReviewedAt *time.Time         `bson:"reviewedAt,omitempty" json:"reviewedAt,omitempty"`
 }
 
 type PasswordReset struct {

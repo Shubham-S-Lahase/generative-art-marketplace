@@ -122,6 +122,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	setAuthCookie(c, token, h.cfg)
 
 	user.Password = ""
+	user.IsAdmin = h.cfg.IsAdminEmail(user.Email)
 	c.JSON(http.StatusOK, gin.H{"user": user})
 }
 

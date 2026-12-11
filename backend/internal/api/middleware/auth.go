@@ -39,6 +39,19 @@ func AuthMiddleware(cfg *config.Config) gin.HandlerFunc {
 	}
 }
 
+// AdminEmailMiddleware allows only authenticated users whose email is configured in ADMIN_EMAILS.
+func AdminEmailMiddleware(cfg *config.Config) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		email, exists := c.Get("userEmail")
+		emailAddress, ok := email.(string)
+		if !exists || !ok || !cfg.IsAdminEmail(emailAddress) {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
+			return
+		}
+		c.Next()
+	}
+}
+
 // OptionalAuthMiddleware sets userID when a valid token is present but does not require auth.
 func OptionalAuthMiddleware(cfg *config.Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -68,4 +81,3 @@ func getTokenFromRequest(c *gin.Context, cfg *config.Config) string {
 	}
 	return ""
 }
-

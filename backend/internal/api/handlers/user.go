@@ -340,7 +340,9 @@ func (h *UserHandler) GetMe(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, h.buildProfileResponse(c, user))
+	response := h.buildProfileResponse(c, user)
+	response["isAdmin"] = h.cfg.IsAdminEmail(user.Email)
+	c.JSON(http.StatusOK, response)
 }
 
 func (h *UserHandler) GetUserArtworks(c *gin.Context) {

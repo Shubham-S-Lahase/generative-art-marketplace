@@ -63,6 +63,7 @@ SMTP_USERNAME=
 SMTP_PASSWORD=
 SMTP_FROM=noreply@localhost
 FRONTEND_URL=http://localhost:5173
+ADMIN_EMAILS=admin@example.com
 ```
 
 Password reset emails use SMTP with STARTTLS for non-local servers. For local
@@ -75,6 +76,14 @@ docker run --rm -p 1025:1025 -p 8025:8025 axllent/mailpit
 Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, and
 `FRONTEND_URL` for your deployment. The reset token is only sent in the email
 link and is stored as a hash.
+
+The report review page is available at `/admin/reports`. Set `ADMIN_EMAILS` to
+a comma-separated list of existing account email addresses, then restart the
+backend and sign in with one of those accounts. Access is checked by the API;
+hiding the page link in the frontend is not the security boundary. Admins can
+resolve or dismiss reports, hide reported artwork, or delete reported comments
+and their replies.
+User reports can be reviewed, but account suspension is not currently supported.
 
 ## API Documentation
 

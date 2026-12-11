@@ -360,6 +360,14 @@ const api = {
     const res = await client.post('/reports', payload);
     return res.data;
   },
+  async getAdminReports(status: string) {
+    const res = await client.get('/admin/reports', { params: { status } });
+    return res.data;
+  },
+  async reviewAdminReport(id: string, payload: { status: string; action: string; reviewNote: string }) {
+    const res = await client.patch(`/admin/reports/${id}`, payload);
+    return res.data;
+  },
   async healthCheck() {
     const res = await client.get('/health');
     return res.data;

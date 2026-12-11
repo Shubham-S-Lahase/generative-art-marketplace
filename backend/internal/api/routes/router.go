@@ -127,6 +127,11 @@ func Register(r *gin.Engine, db *database.MongoDB, wsHub *websocket.Hub, userHub
 
 	protected.POST("/reports", reportHandler.CreateReport)
 
+	admin := protected.Group("/admin")
+	admin.Use(middleware.AdminEmailMiddleware(cfg))
+	admin.GET("/reports", reportHandler.ListReports)
+	admin.PATCH("/reports/:id", reportHandler.ReviewReport)
+
 	protected.POST("/presets", presetHandler.CreatePreset)
 	protected.DELETE("/presets/:id", presetHandler.DeletePreset)
 

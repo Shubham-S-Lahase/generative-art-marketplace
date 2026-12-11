@@ -36,7 +36,25 @@ export interface User {
   profile?: UserProfile;
   stats?: UserStats;
   isFollowing?: boolean;
+  isAdmin?: boolean;
   createdAt?: string;
+}
+
+export interface AdminReport {
+  id: string;
+  reporterId: string;
+  reporterUsername: string;
+  targetType: 'artwork' | 'comment' | 'user';
+  targetId: string;
+  targetContent: string;
+  targetUrl?: string;
+  reason: string;
+  details?: string;
+  createdAt: string;
+  status?: 'pending' | 'resolved' | 'dismissed';
+  action?: string;
+  reviewNote?: string;
+  reviewedAt?: string;
 }
 
 export interface ArtworkMetrics {
