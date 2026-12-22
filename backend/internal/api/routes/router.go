@@ -79,6 +79,7 @@ func Register(r *gin.Engine, db *database.MongoDB, wsHub *websocket.Hub, userHub
 
 	// Artworks
 	protected.POST("/artworks", artworkHandler.CreateArtwork)
+	protected.POST("/artworks/bulk", artworkHandler.BulkManageArtworks)
 	protected.PUT("/artworks/:id", artworkHandler.UpdateArtwork)
 	protected.DELETE("/artworks/:id", artworkHandler.DeleteArtwork)
 	protected.POST("/artworks/:id/like", artworkHandler.LikeArtwork)

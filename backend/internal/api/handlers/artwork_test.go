@@ -61,3 +61,49 @@ func TestViewerCanAccessMatureArtwork(t *testing.T) {
 		t.Fatal("viewer who explicitly opted in should be able to access mature artwork")
 	}
 }
+
+func TestParseBulkArtworkIDs(t *testing.T) {
+	firstID := primitive.NewObjectID()
+	secondID := primitive.NewObjectID()
+
+	parsed, err := parseBulkArtworkIDs([]string{firstID.Hex(), secondID.Hex()})
+	if err != nil {
+		t.Fatalf("parseBulkArtworkIDs() error = %v", err)
+	}
+	if len(parsed) != 2 || parsed[0] != firstID || parsed[1] != secondID {
+		t.Fatalf("parseBulkArtworkIDs() = %v, want the two IDs in input order", parsed)
+	}
+
+	invalidInputs := [][]string{
+		nil,
+		[]string{"not-an-object-id"},
+		[]string{firstID.Hex(), firstID.Hex()},
+		make([]string, maxBulkArtworkCount+1),
+	}
+	for _, ids := range invalidInputs {
+		if _, err := parseBulkArtworkIDs(ids); err == nil {
+			t.Errorf("parseBulkArtworkIDs(%v) expected an error", ids)
+		}
+	}
+}
+
+func TestValidateBulkArtworkAction(t *testing.T) {
+	for _, testCase := range []struct {
+		action string
+		tag    string
+		valid  bool
+	}{
+		{action: "publish", valid: true},
+		{action: "delete", valid: true},
+		{action: "add_tag", tag: "featured", valid: true},
+		{action: "remove_tag", tag: "featured", valid: true},
+		{action: "add_tag", valid: false},
+		{action: "unknown", valid: false},
+		{action: "publish", tag: "unexpected", valid: false},
+	} {
+		err := validateBulkArtworkAction(testCase.action, testCase.tag)
+		if (err == nil) != testCase.valid {
+			t.Errorf("validateBulkArtworkAction(%q, %q) error = %v, valid %t", testCase.action, testCase.tag, err, testCase.valid)
+		}
+	}
+}

@@ -851,6 +851,122 @@ func (h *ArtworkHandler) UpdateArtwork(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Artwork updated successfully"})
 }
 
+const maxBulkArtworkCount = 100
+const maxBulkArtworkTagLength = 50
+
+func (h *ArtworkHandler) BulkManageArtworks(c *gin.Context) {
+	userID, exists := c.Get("userID")
+	ownerID, ok := userID.(primitive.ObjectID)
+	if !exists || !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
+		return
+	}
+
+	var req struct {
+		IDs    []string `json:"ids" binding:"required"`
+		Action string   `json:"action" binding:"required"`
+		Tag    string   `json:"tag"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	artworkIDs, err := parseBulkArtworkIDs(req.IDs)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	req.Action = strings.ToLower(strings.TrimSpace(req.Action))
+	req.Tag = strings.TrimSpace(req.Tag)
+	if err := validateBulkArtworkAction(req.Action, req.Tag); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	ctx := c.Request.Context()
+	filter := bson.M{"_id": bson.M{"$in": artworkIDs}, "userId": ownerID}
+	ownedCount, err := h.db.Artworks().CountDocuments(ctx, filter)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify artwork ownership"})
+		return
+	}
+	if ownedCount != int64(len(artworkIDs)) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "One or more artworks were not found or are not owned by you"})
+		return
+	}
+
+	if req.Action == "delete" {
+		result, err := h.db.Artworks().DeleteMany(ctx, filter)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete selected artworks"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"affectedCount": result.DeletedCount})
+		return
+	}
+
+	update := bson.M{"updatedAt": time.Now()}
+	updateOperation := bson.M{}
+	switch req.Action {
+	case "publish":
+		update["isPublic"] = true
+	case "unpublish":
+		update["isPublic"] = false
+	case "mark_mature":
+		update["isMature"] = true
+	case "clear_mature":
+		update["isMature"] = false
+	case "add_tag":
+		updateOperation["$addToSet"] = bson.M{"tags": req.Tag}
+	case "remove_tag":
+		updateOperation["$pull"] = bson.M{"tags": req.Tag}
+	}
+	updateOperation["$set"] = update
+	result, err := h.db.Artworks().UpdateMany(ctx, filter, updateOperation)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update selected artworks"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"affectedCount": result.MatchedCount})
+}
+
+func parseBulkArtworkIDs(ids []string) ([]primitive.ObjectID, error) {
+	if len(ids) == 0 || len(ids) > maxBulkArtworkCount {
+		return nil, fmt.Errorf("select between 1 and %d artworks", maxBulkArtworkCount)
+	}
+	parsed := make([]primitive.ObjectID, 0, len(ids))
+	seen := make(map[primitive.ObjectID]struct{}, len(ids))
+	for _, id := range ids {
+		objectID, err := primitive.ObjectIDFromHex(strings.TrimSpace(id))
+		if err != nil {
+			return nil, fmt.Errorf("invalid artwork ID")
+		}
+		if _, exists := seen[objectID]; exists {
+			return nil, fmt.Errorf("duplicate artwork IDs are not allowed")
+		}
+		seen[objectID] = struct{}{}
+		parsed = append(parsed, objectID)
+	}
+	return parsed, nil
+}
+
+func validateBulkArtworkAction(action, tag string) error {
+	switch action {
+	case "publish", "unpublish", "mark_mature", "clear_mature", "delete":
+		if tag != "" {
+			return fmt.Errorf("tag may only be set for add_tag or remove_tag")
+		}
+	case "add_tag", "remove_tag":
+		if tag == "" || len(tag) > maxBulkArtworkTagLength {
+			return fmt.Errorf("tag must be between 1 and %d characters", maxBulkArtworkTagLength)
+		}
+	default:
+		return fmt.Errorf("action must be publish, unpublish, mark_mature, clear_mature, add_tag, remove_tag, or delete")
+	}
+	return nil
+}
+
 func (h *ArtworkHandler) DeleteArtwork(c *gin.Context) {
 	id := c.Param("id")
 	userID, exists := c.Get("userID")

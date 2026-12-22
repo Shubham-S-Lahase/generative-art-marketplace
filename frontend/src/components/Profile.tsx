@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { MapPin, Globe, Calendar, Edit, Save, X, Camera, AlertTriangle, BadgeCheck } from 'lucide-react';
+import { MapPin, Globe, Calendar, Edit, Save, X, Camera, AlertTriangle, BadgeCheck, Trash2 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import ArtworkCard from './ArtworkCard';
 import api from '../services/api';
@@ -37,6 +37,11 @@ const Profile = () => {
   const [verificationStatement, setVerificationStatement] = useState('');
   const [verificationSubmitting, setVerificationSubmitting] = useState(false);
   const [verificationError, setVerificationError] = useState('');
+  const [selectedArtworkIds, setSelectedArtworkIds] = useState<Set<string>>(new Set());
+  const [bulkAction, setBulkAction] = useState('publish');
+  const [bulkTag, setBulkTag] = useState('');
+  const [bulkLoading, setBulkLoading] = useState(false);
+  const [bulkError, setBulkError] = useState('');
   const [editForm, setEditForm] = useState({
     bio: '',
     location: '',
@@ -279,6 +284,52 @@ const Profile = () => {
       : activeTab === 'liked'
         ? likedArtworks
         : collectionArtworks;
+  const currentArtworkIds = artworks
+    .map((artwork) => String(artwork.id || artwork._id || ''))
+    .filter(Boolean);
+
+  const toggleArtworkSelection = (id: string) => {
+    setBulkError('');
+    if (selectedArtworkIds.has(id)) {
+      setSelectedArtworkIds((previous) => {
+        const next = new Set(previous);
+        next.delete(id);
+        return next;
+      });
+    } else if (selectedArtworkIds.size < 100) {
+      setSelectedArtworkIds((previous) => new Set(previous).add(id));
+    } else {
+      setBulkError('Select up to 100 artworks at a time.');
+    }
+  };
+
+  const selectVisibleArtworks = () => {
+    setBulkError('');
+    setSelectedArtworkIds(new Set(currentArtworkIds.slice(0, 100)));
+    if (currentArtworkIds.length > 100) {
+      setBulkError('Selected the 100 most recent artworks. Bulk actions are limited to 100 items at a time.');
+    }
+  };
+
+  const applyBulkAction = async () => {
+    if (selectedArtworkIds.size === 0) return;
+    if (bulkAction === 'delete' && !window.confirm(`Permanently delete ${selectedArtworkIds.size} selected artworks? This cannot be undone.`)) {
+      return;
+    }
+    setBulkLoading(true);
+    setBulkError('');
+    try {
+      await api.bulkManageArtworks(Array.from(selectedArtworkIds), bulkAction, bulkTag.trim());
+      await loadProfile();
+      setSelectedArtworkIds(new Set());
+      setBulkTag('');
+    } catch (error: unknown) {
+      const requestError = error as { response?: { data?: { error?: string } } };
+      setBulkError(requestError.response?.data?.error || 'Failed to update selected artworks.');
+    } finally {
+      setBulkLoading(false);
+    }
+  };
 
   const emptyMessages: Record<string, string> = {
     artworks: 'No artworks published yet.',
@@ -543,7 +594,11 @@ const Profile = () => {
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  setSelectedArtworkIds(new Set());
+                  setBulkError('');
+                }}
                 className={`py-2 px-1 border-b-2 font-medium text-sm whitespace-nowrap ${
                   activeTab === tab.id
                     ? 'border-indigo-500 text-indigo-600 dark:text-indigo-400'
@@ -556,6 +611,67 @@ const Profile = () => {
           </nav>
         </div>
 
+        {isOwnProfile && activeTab === 'artworks' && artworks.length > 0 && (
+          <section className="mb-6 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={selectVisibleArtworks}
+                className="text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+              >
+                Select all (up to 100)
+              </button>
+              <button
+                type="button"
+                onClick={() => { setSelectedArtworkIds(new Set()); setBulkError(''); }}
+                disabled={selectedArtworkIds.size === 0}
+                className="text-sm text-gray-600 dark:text-gray-300 hover:underline disabled:opacity-50"
+              >
+                Clear
+              </button>
+              <span className="text-sm text-gray-600 dark:text-gray-300">{selectedArtworkIds.size} selected</span>
+              <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                <select
+                  value={bulkAction}
+                  onChange={(event) => setBulkAction(event.target.value)}
+                  aria-label="Bulk artwork action"
+                  className="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-sm"
+                >
+                  <option value="publish">Publish</option>
+                  <option value="unpublish">Unpublish</option>
+                  <option value="mark_mature">Mark mature (18+)</option>
+                  <option value="clear_mature">Clear mature flag</option>
+                  <option value="add_tag">Add tag</option>
+                  <option value="remove_tag">Remove tag</option>
+                  <option value="delete">Delete</option>
+                </select>
+                {(bulkAction === 'add_tag' || bulkAction === 'remove_tag') && (
+                  <input
+                    value={bulkTag}
+                    onChange={(event) => setBulkTag(event.target.value)}
+                    maxLength={50}
+                    placeholder="Tag"
+                    aria-label="Tag to add or remove"
+                    className="w-32 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-sm"
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => void applyBulkAction()}
+                  disabled={bulkLoading || selectedArtworkIds.size === 0 || ((bulkAction === 'add_tag' || bulkAction === 'remove_tag') && !bulkTag.trim())}
+                  className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50 ${
+                    bulkAction === 'delete' ? 'bg-red-600 hover:bg-red-700' : 'bg-indigo-600 hover:bg-indigo-700'
+                  }`}
+                >
+                  {bulkAction === 'delete' && <Trash2 className="h-4 w-4" />}
+                  {bulkLoading ? 'Applying...' : 'Apply'}
+                </button>
+              </div>
+            </div>
+            {bulkError && <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">{bulkError}</p>}
+          </section>
+        )}
+
         <div className="pb-12">
           {tabLoading ? (
             <div className="flex justify-center py-16">
@@ -564,7 +680,20 @@ const Profile = () => {
           ) : currentItems.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
               {currentItems.map((artwork) => (
-                <ArtworkCard key={artwork.id} artwork={artwork} />
+                <div key={artwork.id || artwork._id} className="relative">
+                  {isOwnProfile && activeTab === 'artworks' && (
+                    <label className="absolute left-3 top-3 z-10 rounded-md bg-white/95 dark:bg-gray-900/95 p-2 shadow">
+                      <input
+                        type="checkbox"
+                        checked={selectedArtworkIds.has(String(artwork.id || artwork._id || ''))}
+                        onChange={() => toggleArtworkSelection(String(artwork.id || artwork._id || ''))}
+                        aria-label={`Select ${artwork.title || 'artwork'}`}
+                        className="h-4 w-4 rounded border-gray-300 text-indigo-600"
+                      />
+                    </label>
+                  )}
+                  <ArtworkCard artwork={artwork} />
+                </div>
               ))}
             </div>
           ) : (
