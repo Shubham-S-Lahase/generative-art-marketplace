@@ -18,6 +18,7 @@ import ArtworkDetail from './components/ArtworkDetail';
 import DirectMessages from './components/DirectMessages';
 import ActivityFeed from './components/ActivityFeed';
 import AdminReports from './components/AdminReports';
+import AdminVerifications from './components/AdminVerifications';
 import { User, LogOut } from 'lucide-react';
 
 const App = () => {
@@ -39,6 +40,7 @@ const App = () => {
               <Route path="/licenses" element={<MyLicenses />} />
               <Route path="/profile/:username" element={<Profile />} />
               <Route path="/admin/reports" element={<AdminReports />} />
+              <Route path="/admin/verifications" element={<AdminVerifications />} />
             <Route path="/artwork/:id" element={<ArtworkDetail />} />
             <Route path="/reset-password" element={null} />
             </Routes>
@@ -91,9 +93,14 @@ const Header = () => {
             Activity
           </Link>
           {currentUser?.isAdmin && (
-            <Link to="/admin/reports" className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">
-              Reports
-            </Link>
+            <>
+              <Link to="/admin/reports" className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">
+                Reports
+              </Link>
+              <Link to="/admin/verifications" className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">
+                Verification
+              </Link>
+            </>
           )}
           {currentUser && (
             <>

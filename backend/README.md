@@ -82,7 +82,11 @@ a comma-separated list of existing account email addresses, then restart the
 backend and sign in with one of those accounts. Access is checked by the API;
 hiding the page link in the frontend is not the security boundary. Admins can
 resolve or dismiss reports, hide reported artwork, or delete reported comments
-and their replies.
+and their replies. The `/admin/verifications` page reviews creator requests;
+approved users receive a verified badge on their public profile. Rejected users
+can submit a revised request from their own profile. The badge represents
+manual review of the submitted creator statement and public profile; it is not
+government-ID or legal identity verification.
 User reports can be reviewed, but account suspension is not currently supported.
 
 ## API Documentation

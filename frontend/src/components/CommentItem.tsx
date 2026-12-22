@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Heart, Reply, Trash2 } from 'lucide-react';
+import { BadgeCheck, Heart, Reply, Trash2 } from 'lucide-react';
 import { commentId, isCommentOwner } from '../utils/comments';
 
 const mentionRegex = /(^|\s)(@[a-zA-Z0-9_]{3,30})/g;
@@ -106,6 +106,9 @@ const CommentItem = ({
             <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-gray-500">
               <span>
                 by {comment.username || 'Unknown User'}
+                {comment.isVerified && (
+                  <BadgeCheck aria-label="Verified account" className="ml-1 inline h-3.5 w-3.5 text-indigo-500" />
+                )}
                 {comment.createdAt && (
                   <span className="ml-2">
                     • {new Date(comment.createdAt).toLocaleString()}

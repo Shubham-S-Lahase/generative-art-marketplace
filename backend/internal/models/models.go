@@ -7,23 +7,30 @@ import (
 )
 
 type User struct {
-	ID                primitive.ObjectID `bson:"_id,omitempty" json:"id"`
-	Username          string             `bson:"username" json:"username"`
-	Email             string             `bson:"email" json:"email"`
-	IsAdmin           bool               `bson:"-" json:"isAdmin,omitempty"`
-	Password          string             `bson:"password,omitempty" json:"-"`
-	Bio               string             `bson:"bio,omitempty" json:"bio,omitempty"`
-	AvatarURL         string             `bson:"avatarUrl,omitempty" json:"avatarUrl,omitempty"`
-	CoverImageURL     string             `bson:"coverImageUrl,omitempty" json:"coverImageUrl,omitempty"`
-	Location          string             `bson:"location,omitempty" json:"location,omitempty"`
-	Website           string             `bson:"website,omitempty" json:"website,omitempty"`
-	Twitter           string             `bson:"twitter,omitempty" json:"twitter,omitempty"`
-	Instagram         string             `bson:"instagram,omitempty" json:"instagram,omitempty"`
-	NotificationPrefs NotificationPrefs  `bson:"notificationPrefs,omitempty" json:"notificationPrefs,omitempty"`
-	FollowersCount    int64              `bson:"followersCount" json:"followersCount"`
-	FollowingCount    int64              `bson:"followingCount" json:"followingCount"`
-	CreatedAt         time.Time          `bson:"createdAt" json:"createdAt"`
-	UpdatedAt         time.Time          `bson:"updatedAt" json:"updatedAt"`
+	ID                      primitive.ObjectID `bson:"_id,omitempty" json:"id"`
+	Username                string             `bson:"username" json:"username"`
+	Email                   string             `bson:"email" json:"email"`
+	IsAdmin                 bool               `bson:"-" json:"isAdmin,omitempty"`
+	IsVerified              bool               `bson:"isVerified,omitempty" json:"isVerified,omitempty"`
+	VerificationStatus      string             `bson:"verificationStatus,omitempty" json:"-"`
+	VerificationStatement   string             `bson:"verificationStatement,omitempty" json:"-"`
+	VerificationRequestedAt *time.Time         `bson:"verificationRequestedAt,omitempty" json:"-"`
+	VerificationReviewNote  string             `bson:"verificationReviewNote,omitempty" json:"-"`
+	VerificationReviewedAt  *time.Time         `bson:"verificationReviewedAt,omitempty" json:"-"`
+	VerificationReviewedBy  primitive.ObjectID `bson:"verificationReviewedBy,omitempty" json:"-"`
+	Password                string             `bson:"password,omitempty" json:"-"`
+	Bio                     string             `bson:"bio,omitempty" json:"bio,omitempty"`
+	AvatarURL               string             `bson:"avatarUrl,omitempty" json:"avatarUrl,omitempty"`
+	CoverImageURL           string             `bson:"coverImageUrl,omitempty" json:"coverImageUrl,omitempty"`
+	Location                string             `bson:"location,omitempty" json:"location,omitempty"`
+	Website                 string             `bson:"website,omitempty" json:"website,omitempty"`
+	Twitter                 string             `bson:"twitter,omitempty" json:"twitter,omitempty"`
+	Instagram               string             `bson:"instagram,omitempty" json:"instagram,omitempty"`
+	NotificationPrefs       NotificationPrefs  `bson:"notificationPrefs,omitempty" json:"notificationPrefs,omitempty"`
+	FollowersCount          int64              `bson:"followersCount" json:"followersCount"`
+	FollowingCount          int64              `bson:"followingCount" json:"followingCount"`
+	CreatedAt               time.Time          `bson:"createdAt" json:"createdAt"`
+	UpdatedAt               time.Time          `bson:"updatedAt" json:"updatedAt"`
 }
 
 type NotificationPrefs struct {

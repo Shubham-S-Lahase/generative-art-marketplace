@@ -37,7 +37,27 @@ export interface User {
   stats?: UserStats;
   isFollowing?: boolean;
   isAdmin?: boolean;
+  isVerified?: boolean;
+  verificationStatus?: 'pending' | 'approved' | 'rejected' | '';
+  verificationStatement?: string;
+  verificationReviewNote?: string;
   createdAt?: string;
+}
+
+export interface AdminVerificationRequest {
+  userId: string;
+  username: string;
+  email: string;
+  statement: string;
+  status: 'pending' | 'approved' | 'rejected';
+  requestedAt?: string;
+  reviewNote?: string;
+  profile?: {
+    bio?: string;
+    website?: string;
+    twitter?: string;
+    instagram?: string;
+  };
 }
 
 export interface AdminReport {

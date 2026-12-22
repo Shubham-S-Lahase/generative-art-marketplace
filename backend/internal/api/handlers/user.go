@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -26,6 +27,20 @@ type UserHandler struct {
 	db         *database.MongoDB
 	cfg        *config.Config
 	cloudinary *cloudinary.Service
+}
+
+const maxVerificationStatementLength = 2000
+const maxVerificationReviewNoteLength = 1000
+
+type adminVerificationRequest struct {
+	UserID      primitive.ObjectID `json:"userId"`
+	Username    string             `json:"username"`
+	Email       string             `json:"email"`
+	Statement   string             `json:"statement"`
+	Status      string             `json:"status"`
+	RequestedAt *time.Time         `json:"requestedAt,omitempty"`
+	ReviewNote  string             `json:"reviewNote,omitempty"`
+	Profile     gin.H              `json:"profile"`
 }
 
 func NewUserHandler(db *database.MongoDB, cfg *config.Config, cloudinaryService *cloudinary.Service) *UserHandler {
@@ -343,6 +358,204 @@ func (h *UserHandler) GetMe(c *gin.Context) {
 	response := h.buildProfileResponse(c, user)
 	response["isAdmin"] = h.cfg.IsAdminEmail(user.Email)
 	c.JSON(http.StatusOK, response)
+}
+
+func (h *UserHandler) RequestVerification(c *gin.Context) {
+	userID, exists := c.Get("userID")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
+		return
+	}
+
+	var req struct {
+		Statement string `json:"statement" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	req.Statement = strings.TrimSpace(req.Statement)
+	if err := validateVerificationStatement(req.Statement); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	now := time.Now()
+	result, err := h.db.Users().UpdateOne(c.Request.Context(), bson.M{
+		"_id":                userID,
+		"isVerified":         bson.M{"$ne": true},
+		"verificationStatus": bson.M{"$ne": "pending"},
+	}, bson.M{
+		"$set": bson.M{
+			"verificationStatus":      "pending",
+			"verificationStatement":   req.Statement,
+			"verificationRequestedAt": now,
+			"updatedAt":               now,
+		},
+		"$unset": bson.M{
+			"verificationReviewNote": "",
+			"verificationReviewedAt": "",
+			"verificationReviewedBy": "",
+		},
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to submit verification request"})
+		return
+	}
+	if result.MatchedCount == 0 {
+		var user models.User
+		err := h.db.Users().FindOne(c.Request.Context(), bson.M{"_id": userID}).Decode(&user)
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+			return
+		}
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load user"})
+			return
+		}
+		if user.IsVerified {
+			c.JSON(http.StatusConflict, gin.H{"error": "This account is already verified"})
+			return
+		}
+		c.JSON(http.StatusConflict, gin.H{"error": "A verification request is already pending"})
+		return
+	}
+
+	c.JSON(http.StatusAccepted, gin.H{"status": "pending", "message": "Verification request submitted"})
+}
+
+func (h *UserHandler) ListVerificationRequests(c *gin.Context) {
+	status := strings.ToLower(strings.TrimSpace(c.DefaultQuery("status", "pending")))
+	filter := bson.M{}
+	switch status {
+	case "pending", "approved", "rejected":
+		filter["verificationStatus"] = status
+	case "all":
+		filter["verificationStatus"] = bson.M{"$in": []string{"pending", "approved", "rejected"}}
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "status must be pending, approved, rejected, or all"})
+		return
+	}
+
+	cursor, err := h.db.Users().Find(
+		c.Request.Context(),
+		filter,
+		options.Find().SetSort(bson.D{{Key: "verificationRequestedAt", Value: -1}}).SetLimit(100),
+	)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch verification requests"})
+		return
+	}
+	defer cursor.Close(c.Request.Context())
+
+	var users []models.User
+	if err := cursor.All(c.Request.Context(), &users); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to decode verification requests"})
+		return
+	}
+
+	requests := make([]adminVerificationRequest, 0, len(users))
+	for _, user := range users {
+		requests = append(requests, adminVerificationRequest{
+			UserID:      user.ID,
+			Username:    user.Username,
+			Email:       user.Email,
+			Statement:   user.VerificationStatement,
+			Status:      user.VerificationStatus,
+			RequestedAt: user.VerificationRequestedAt,
+			ReviewNote:  user.VerificationReviewNote,
+			Profile: gin.H{
+				"bio":       user.Bio,
+				"website":   user.Website,
+				"twitter":   user.Twitter,
+				"instagram": user.Instagram,
+			},
+		})
+	}
+
+	c.JSON(http.StatusOK, gin.H{"requests": requests})
+}
+
+func (h *UserHandler) ReviewVerificationRequest(c *gin.Context) {
+	userID, err := primitive.ObjectIDFromHex(c.Param("userId"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+		return
+	}
+	reviewerValue, exists := c.Get("userID")
+	reviewerID, ok := reviewerValue.(primitive.ObjectID)
+	if !exists || !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
+		return
+	}
+
+	var req struct {
+		Status     string `json:"status" binding:"required"`
+		ReviewNote string `json:"reviewNote"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	req.Status = strings.ToLower(strings.TrimSpace(req.Status))
+	req.ReviewNote = strings.TrimSpace(req.ReviewNote)
+	if err := validateVerificationDecision(req.Status, req.ReviewNote); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	now := time.Now()
+	result, err := h.db.Users().UpdateOne(c.Request.Context(), bson.M{
+		"_id":                userID,
+		"verificationStatus": "pending",
+	}, bson.M{"$set": bson.M{
+		"isVerified":             req.Status == "approved",
+		"verificationStatus":     req.Status,
+		"verificationReviewNote": req.ReviewNote,
+		"verificationReviewedAt": now,
+		"verificationReviewedBy": reviewerID,
+		"updatedAt":              now,
+	}})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save verification decision"})
+		return
+	}
+	if result.MatchedCount == 0 {
+		var user models.User
+		err := h.db.Users().FindOne(c.Request.Context(), bson.M{"_id": userID}).Decode(&user)
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+			return
+		}
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load user"})
+			return
+		}
+		c.JSON(http.StatusConflict, gin.H{"error": "No pending verification request for this user"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Verification decision saved"})
+}
+
+func validateVerificationStatement(statement string) error {
+	if len(statement) < 30 {
+		return fmt.Errorf("statement must be at least 30 characters")
+	}
+	if len(statement) > maxVerificationStatementLength {
+		return fmt.Errorf("statement must be %d characters or fewer", maxVerificationStatementLength)
+	}
+	return nil
+}
+
+func validateVerificationDecision(status, reviewNote string) error {
+	if status != "approved" && status != "rejected" {
+		return fmt.Errorf("status must be approved or rejected")
+	}
+	if len(reviewNote) > maxVerificationReviewNoteLength {
+		return fmt.Errorf("reviewNote must be %d characters or fewer", maxVerificationReviewNoteLength)
+	}
+	return nil
 }
 
 func (h *UserHandler) GetUserArtworks(c *gin.Context) {
@@ -1093,6 +1306,7 @@ func (h *UserHandler) buildProfileResponse(c *gin.Context, user models.User) gin
 		"updatedAt":      user.UpdatedAt,
 		"followersCount": user.FollowersCount,
 		"followingCount": user.FollowingCount,
+		"isVerified":     user.IsVerified,
 		"stats":          stats,
 		"profile": gin.H{
 			"bio":        user.Bio,
@@ -1118,6 +1332,9 @@ func (h *UserHandler) buildProfileResponse(c *gin.Context, user models.User) gin
 
 	if h.isViewerOwner(c, user.ID) {
 		resp["email"] = user.Email
+		resp["verificationStatus"] = user.VerificationStatus
+		resp["verificationStatement"] = user.VerificationStatement
+		resp["verificationReviewNote"] = user.VerificationReviewNote
 	}
 
 	return resp

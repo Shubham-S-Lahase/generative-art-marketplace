@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { MapPin, Globe, Calendar, Edit, Save, X, Camera, AlertTriangle } from 'lucide-react';
+import { MapPin, Globe, Calendar, Edit, Save, X, Camera, AlertTriangle, BadgeCheck } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import ArtworkCard from './ArtworkCard';
 import api from '../services/api';
@@ -34,6 +34,9 @@ const Profile = () => {
   const [deleteConfirmUsername, setDeleteConfirmUsername] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [verificationStatement, setVerificationStatement] = useState('');
+  const [verificationSubmitting, setVerificationSubmitting] = useState(false);
+  const [verificationError, setVerificationError] = useState('');
   const [editForm, setEditForm] = useState({
     bio: '',
     location: '',
@@ -58,8 +61,9 @@ const Profile = () => {
     if (!username) return;
     try {
       setLoading(true);
-      const profileRes = await api.getProfile(username);
+      const profileRes = isOwnProfile && currentUser ? await api.getMe() : await api.getProfile(username);
       setProfile(profileRes);
+      setVerificationStatement(profileRes.verificationStatement || '');
       setEditForm({
         bio: profileRes.profile?.bio || '',
         location: profileRes.profile?.location || '',
@@ -83,7 +87,7 @@ const Profile = () => {
     } finally {
       setLoading(false);
     }
-  }, [username]);
+  }, [username, isOwnProfile, currentUser]);
 
   useEffect(() => {
     loadProfile();
@@ -228,6 +232,24 @@ const Profile = () => {
     }
   };
 
+  const submitVerificationRequest = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const statement = verificationStatement.trim();
+    setVerificationSubmitting(true);
+    setVerificationError('');
+    try {
+      await api.requestVerification(statement);
+      setProfile((prev) =>
+        prev ? { ...prev, verificationStatus: 'pending', verificationStatement: statement } : prev
+      );
+    } catch (error: unknown) {
+      const requestError = error as { response?: { data?: { error?: string } } };
+      setVerificationError(requestError.response?.data?.error || 'Failed to submit verification request.');
+    } finally {
+      setVerificationSubmitting(false);
+    }
+  };
+
   const openDeleteModal = () => {
     setDeletePassword('');
     setDeleteConfirmUsername('');
@@ -334,7 +356,12 @@ const Profile = () => {
               <div className="flex-1 min-w-0">
                 <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
                   <div className="min-w-0">
-                    <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{profile.username}</h1>
+                    <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900 dark:text-white">
+                      {profile.username}
+                      {profile.isVerified && (
+                        <BadgeCheck aria-label="Verified account" className="h-5 w-5 text-indigo-500" />
+                      )}
+                    </h1>
                     <p className="text-gray-600 dark:text-gray-300">@{profile.username}</p>
                   </div>
 
@@ -546,6 +573,50 @@ const Profile = () => {
             </div>
           )}
         </div>
+
+        {isOwnProfile && currentUser && (
+          <section className="mt-8 border border-gray-200 dark:border-gray-700 rounded-lg p-6 bg-white dark:bg-gray-800">
+            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Creator verification</h3>
+            {profile.isVerified ? (
+              <p className="mt-2 text-sm text-green-700 dark:text-green-300">Your account is verified.</p>
+            ) : profile.verificationStatus === 'pending' ? (
+              <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
+                Your request is awaiting review. You can update your profile while it is pending.
+              </p>
+            ) : (
+              <form onSubmit={submitVerificationRequest} className="mt-3 space-y-3">
+                <p className="text-sm text-gray-600 dark:text-gray-300">
+                  Tell the review team why your creator account should be verified. Include relevant public identity or portfolio information.
+                </p>
+                {profile.verificationStatus === 'rejected' && profile.verificationReviewNote && (
+                  <p className="rounded-lg bg-amber-50 dark:bg-amber-900/20 p-3 text-sm text-amber-800 dark:text-amber-200">
+                    Previous review: {profile.verificationReviewNote}
+                  </p>
+                )}
+                <textarea
+                  value={verificationStatement}
+                  onChange={(event) => setVerificationStatement(event.target.value)}
+                  minLength={30}
+                  maxLength={2000}
+                  rows={4}
+                  required
+                  aria-label="Verification application statement"
+                  placeholder="Explain your creator identity and share relevant public information"
+                  className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-sm"
+                />
+                <p className="text-xs text-gray-500 dark:text-gray-400">{verificationStatement.trim().length}/2000 characters (minimum 30)</p>
+                {verificationError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{verificationError}</p>}
+                <button
+                  type="submit"
+                  disabled={verificationSubmitting || verificationStatement.trim().length < 30}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {verificationSubmitting ? 'Submitting...' : 'Request verification'}
+                </button>
+              </form>
+            )}
+          </section>
+        )}
 
         {isOwnProfile && (
           <div className="mt-12 border border-gray-200 dark:border-gray-700 rounded-lg p-6 bg-white dark:bg-gray-800">

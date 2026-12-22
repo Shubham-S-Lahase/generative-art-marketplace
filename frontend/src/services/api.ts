@@ -210,6 +210,18 @@ const api = {
     const res = await client.put('/users/me', payload);
     return res.data;
   },
+  async requestVerification(statement: string) {
+    const res = await client.post('/me/verification-request', { statement });
+    return res.data;
+  },
+  async getAdminVerifications(status: string) {
+    const res = await client.get('/admin/verifications', { params: { status } });
+    return res.data;
+  },
+  async reviewAdminVerification(userId: string, payload: { status: 'approved' | 'rejected'; reviewNote: string }) {
+    const res = await client.patch(`/admin/verifications/${userId}`, payload);
+    return res.data;
+  },
   async deleteAccount(password) {
     const res = await client.delete('/users/me', { data: { password } });
     return res.data;

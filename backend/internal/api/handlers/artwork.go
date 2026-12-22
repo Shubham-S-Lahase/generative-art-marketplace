@@ -1243,6 +1243,7 @@ func (h *ArtworkHandler) GetComments(c *gin.Context) {
 		var user models.User
 		if err := h.db.Users().FindOne(context.TODO(), bson.M{"_id": comment.UserID}).Decode(&user); err == nil {
 			item["username"] = user.Username
+			item["isVerified"] = user.IsVerified
 		}
 		result[i] = item
 	}

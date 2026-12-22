@@ -106,6 +106,7 @@ func Register(r *gin.Engine, db *database.MongoDB, wsHub *websocket.Hub, userHub
 	protected.GET("/users/me", userHandler.GetMe)
 	protected.PUT("/users/me", userHandler.UpdateProfile)
 	protected.DELETE("/users/me", userHandler.DeleteAccount)
+	protected.POST("/me/verification-request", userHandler.RequestVerification)
 	protected.POST("/users/:id/follow", userHandler.FollowUser)
 	protected.DELETE("/users/:id/follow", userHandler.UnfollowUser)
 	protected.GET("/me/following", userHandler.GetFollowing)
@@ -131,6 +132,8 @@ func Register(r *gin.Engine, db *database.MongoDB, wsHub *websocket.Hub, userHub
 	admin.Use(middleware.AdminEmailMiddleware(cfg))
 	admin.GET("/reports", reportHandler.ListReports)
 	admin.PATCH("/reports/:id", reportHandler.ReviewReport)
+	admin.GET("/verifications", userHandler.ListVerificationRequests)
+	admin.PATCH("/verifications/:userId", userHandler.ReviewVerificationRequest)
 
 	protected.POST("/presets", presetHandler.CreatePreset)
 	protected.DELETE("/presets/:id", presetHandler.DeletePreset)
