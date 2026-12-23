@@ -946,12 +946,31 @@ const ArtCreator = () => {
         marketplace: {
           forSale: false,
           price: 0
-        }
+        },
+        allowDuplicate: false
       };
 
       console.log('Saving artwork with payload:', { ...artworkPayload, imageData: '[base64 data]' }); // Debug log
 
-      await api.createArtwork(artworkPayload);
+      let allowDuplicate = false;
+      try {
+        const duplicateCheck = await api.checkDuplicateArtwork(parameters);
+        const matches = Array.isArray(duplicateCheck?.matches) ? duplicateCheck.matches : [];
+        if (matches.length > 0) {
+          const best = matches[0];
+          const description = best.matchType === 'exact'
+            ? 'An exact duplicate'
+            : `${best.score}% parameter similarity`;
+          allowDuplicate = window.confirm(
+            `${description} was found: "${best.title || 'Untitled Artwork'}". Save this artwork anyway?`
+          );
+          if (!allowDuplicate) return;
+        }
+      } catch (error) {
+        console.error('Duplicate check failed:', error);
+      }
+
+      await api.createArtwork({ ...artworkPayload, allowDuplicate });
       alert('Artwork saved successfully!');
     } catch (error) {
       console.error('Error saving artwork:', error);

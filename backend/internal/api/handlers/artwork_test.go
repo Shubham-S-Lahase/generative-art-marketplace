@@ -143,3 +143,37 @@ func TestArtworkVersionFromPreservesEditableState(t *testing.T) {
 		t.Fatalf("artwork settings were not preserved: %#v", version)
 	}
 }
+
+func TestArtworkDuplicateHashIsStable(t *testing.T) {
+	first := map[string]any{"seed": float64(42), "pattern": "circles", "colors": []any{"#fff", "#000"}}
+	second := map[string]any{"colors": []any{"#fff", "#000"}, "pattern": "circles", "seed": float64(42)}
+
+	firstHash, err := artworkDuplicateHash(first)
+	if err != nil {
+		t.Fatalf("artworkDuplicateHash(first) error = %v", err)
+	}
+	secondHash, err := artworkDuplicateHash(second)
+	if err != nil {
+		t.Fatalf("artworkDuplicateHash(second) error = %v", err)
+	}
+	if firstHash != secondHash {
+		t.Fatalf("canonical parameter maps produced different hashes: %q != %q", firstHash, secondHash)
+	}
+}
+
+func TestDuplicateParameterSimilarity(t *testing.T) {
+	source := map[string]any{"pattern": "circles", "seed": float64(42), "complexity": float64(5)}
+	exactParameters := map[string]any{"pattern": "circles", "seed": float64(42), "complexity": float64(5)}
+	similarParameters := map[string]any{"pattern": "circles", "seed": float64(99), "complexity": float64(5)}
+	differentParameters := map[string]any{"pattern": "lines", "seed": float64(42), "complexity": float64(5)}
+
+	if score := duplicateParameterSimilarity(source, exactParameters); score != 100 {
+		t.Fatalf("exact parameter score = %d, want 100", score)
+	}
+	if score := duplicateParameterSimilarity(source, similarParameters); score != 90 {
+		t.Fatalf("similar parameter score = %d, want 90", score)
+	}
+	if score := duplicateParameterSimilarity(source, differentParameters); score != 0 {
+		t.Fatalf("different parameter score = %d, want 0", score)
+	}
+}

@@ -82,25 +82,26 @@ type MarketplaceInfo struct {
 }
 
 type Artwork struct {
-	ID           primitive.ObjectID  `bson:"_id,omitempty" json:"id"`
-	UserID       primitive.ObjectID  `bson:"userId" json:"userId"`
-	Title        string              `bson:"title" json:"title"`
-	Description  string              `bson:"description" json:"description"`
-	Parameters   map[string]any      `bson:"parameters" json:"parameters"`
-	Tags         []string            `bson:"tags,omitempty" json:"tags,omitempty"`
-	ImageURL     string              `bson:"imageUrl,omitempty" json:"imageUrl,omitempty"`
-	PreviewURL   string              `bson:"previewUrl,omitempty" json:"previewUrl,omitempty"`
-	IsPublic     bool                `bson:"isPublic" json:"isPublic"`
-	IsMature     bool                `bson:"isMature,omitempty" json:"isMature,omitempty"`
-	IsFeatured   bool                `bson:"isFeatured" json:"isFeatured"`
-	IsVerified   bool                `bson:"isVerified" json:"isVerified"`
-	RemixOfID    *primitive.ObjectID `bson:"remixOf,omitempty" json:"remixOf,omitempty"`
-	Category     string              `bson:"category,omitempty" json:"category,omitempty"`
-	ColorBuckets []int               `bson:"colorBuckets,omitempty" json:"colorBuckets,omitempty"`
-	Metrics      ArtworkMetrics      `bson:"metrics" json:"metrics"`
-	Marketplace  MarketplaceInfo     `bson:"marketplace,omitempty" json:"marketplace,omitempty"`
-	CreatedAt    time.Time           `bson:"createdAt" json:"createdAt"`
-	UpdatedAt    time.Time           `bson:"updatedAt" json:"updatedAt"`
+	ID            primitive.ObjectID  `bson:"_id,omitempty" json:"id"`
+	UserID        primitive.ObjectID  `bson:"userId" json:"userId"`
+	Title         string              `bson:"title" json:"title"`
+	Description   string              `bson:"description" json:"description"`
+	Parameters    map[string]any      `bson:"parameters" json:"parameters"`
+	Tags          []string            `bson:"tags,omitempty" json:"tags,omitempty"`
+	ImageURL      string              `bson:"imageUrl,omitempty" json:"imageUrl,omitempty"`
+	PreviewURL    string              `bson:"previewUrl,omitempty" json:"previewUrl,omitempty"`
+	IsPublic      bool                `bson:"isPublic" json:"isPublic"`
+	IsMature      bool                `bson:"isMature,omitempty" json:"isMature,omitempty"`
+	IsFeatured    bool                `bson:"isFeatured" json:"isFeatured"`
+	IsVerified    bool                `bson:"isVerified" json:"isVerified"`
+	RemixOfID     *primitive.ObjectID `bson:"remixOf,omitempty" json:"remixOf,omitempty"`
+	Category      string              `bson:"category,omitempty" json:"category,omitempty"`
+	ColorBuckets  []int               `bson:"colorBuckets,omitempty" json:"colorBuckets,omitempty"`
+	Metrics       ArtworkMetrics      `bson:"metrics" json:"metrics"`
+	Marketplace   MarketplaceInfo     `bson:"marketplace,omitempty" json:"marketplace,omitempty"`
+	CreatedAt     time.Time           `bson:"createdAt" json:"createdAt"`
+	UpdatedAt     time.Time           `bson:"updatedAt" json:"updatedAt"`
+	DuplicateHash string              `bson:"duplicateHash,omitempty" json:"duplicateHash,omitempty"`
 }
 
 type ArtworkVersion struct {
@@ -122,16 +123,17 @@ type ArtworkVersion struct {
 }
 
 type CreateArtworkRequest struct {
-	Title       string          `json:"title" binding:"required"`
-	Description string          `json:"description"`
-	Parameters  map[string]any  `json:"parameters" binding:"required"`
-	Tags        []string        `json:"tags"`
-	IsPublic    bool            `json:"isPublic"`
-	IsMature    bool            `json:"isMature"`
-	Category    string          `json:"category"`
-	RemixOf     string          `json:"remixOf"`
-	ImageData   string          `json:"imageData"` // optional base64 PNG from frontend
-	Marketplace MarketplaceInfo `json:"marketplace"`
+	Title          string          `json:"title" binding:"required"`
+	Description    string          `json:"description"`
+	Parameters     map[string]any  `json:"parameters" binding:"required"`
+	Tags           []string        `json:"tags"`
+	IsPublic       bool            `json:"isPublic"`
+	IsMature       bool            `json:"isMature"`
+	Category       string          `json:"category"`
+	RemixOf        string          `json:"remixOf"`
+	ImageData      string          `json:"imageData"` // optional base64 PNG from frontend
+	Marketplace    MarketplaceInfo `json:"marketplace"`
+	AllowDuplicate bool            `json:"allowDuplicate"`
 }
 
 type Preset struct {

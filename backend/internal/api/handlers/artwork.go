@@ -2,6 +2,9 @@ package handlers
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -631,6 +634,27 @@ func (h *ArtworkHandler) CreateArtwork(c *gin.Context) {
 		return
 	}
 
+	duplicateHash, err := artworkDuplicateHash(req.Parameters)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid artwork parameters"})
+		return
+	}
+	if !req.AllowDuplicate {
+		if match, err := h.findExactDuplicate(c.Request.Context(), userID.(primitive.ObjectID), duplicateHash); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to check for duplicate artwork"})
+			return
+		} else if match != nil {
+			c.JSON(http.StatusConflict, gin.H{
+				"error": "An artwork with the same parameters already exists.",
+				"duplicate": gin.H{
+					"id": match.ID, "title": match.Title,
+					"matchType": "exact", "score": 100,
+				},
+			})
+			return
+		}
+	}
+
 	imagePath, err := h.persistImage(req)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "failed to persist image: " + err.Error()})
@@ -666,8 +690,9 @@ func (h *ArtworkHandler) CreateArtwork(c *gin.Context) {
 			Comments:  0,
 			Bookmarks: 0,
 		},
-		CreatedAt: time.Now(),
-		UpdatedAt: time.Now(),
+		CreatedAt:     time.Now(),
+		UpdatedAt:     time.Now(),
+		DuplicateHash: duplicateHash,
 	}
 
 	result, err := h.db.Artworks().InsertOne(context.TODO(), artwork)
@@ -679,6 +704,145 @@ func (h *ArtworkHandler) CreateArtwork(c *gin.Context) {
 	artwork.ID = result.InsertedID.(primitive.ObjectID)
 	enriched := h.enrichForViewer(c, h.populateUsernames([]models.Artwork{artwork}))
 	c.JSON(http.StatusCreated, enriched[0])
+}
+
+type duplicateArtworkMatch struct {
+	ID        primitive.ObjectID `json:"id"`
+	Title     string             `json:"title"`
+	MatchType string             `json:"matchType"`
+	Score     int                `json:"score"`
+}
+
+func artworkDuplicateHash(parameters map[string]any) (string, error) {
+	canonical, err := json.Marshal(parameters)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(canonical)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func (h *ArtworkHandler) findExactDuplicate(ctx context.Context, userID primitive.ObjectID, hash string) (*models.Artwork, error) {
+	var artwork models.Artwork
+	err := h.db.Artworks().FindOne(ctx, bson.M{
+		"userId":        userID,
+		"duplicateHash": hash,
+	}, options.FindOne().SetSort(bson.D{{Key: "createdAt", Value: -1}})).Decode(&artwork)
+	if err == nil {
+		return &artwork, nil
+	}
+	if !errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, err
+	}
+
+	cursor, err := h.db.Artworks().Find(
+		ctx,
+		bson.M{"userId": userID, "duplicateHash": bson.M{"$exists": false}},
+		options.Find().SetLimit(100).SetSort(bson.D{{Key: "createdAt", Value: -1}}),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+	for cursor.Next(ctx) {
+		var candidate models.Artwork
+		if err := cursor.Decode(&candidate); err != nil {
+			continue
+		}
+		candidateHash, err := artworkDuplicateHash(candidate.Parameters)
+		if err == nil && candidateHash == hash {
+			return &candidate, nil
+		}
+	}
+	return nil, nil
+}
+
+func (h *ArtworkHandler) CheckDuplicateArtwork(c *gin.Context) {
+	userID, exists := c.Get("userID")
+	ownerID, ok := userID.(primitive.ObjectID)
+	if !exists || !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
+		return
+	}
+	var req struct {
+		Parameters map[string]any `json:"parameters" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	hash, err := artworkDuplicateHash(req.Parameters)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid artwork parameters"})
+		return
+	}
+	exact, err := h.findExactDuplicate(c.Request.Context(), ownerID, hash)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to check for duplicate artwork"})
+		return
+	}
+	matches := make([]duplicateArtworkMatch, 0)
+	if exact != nil {
+		matches = append(matches, duplicateArtworkMatch{
+			ID: exact.ID, Title: exact.Title, MatchType: "exact", Score: 100,
+		})
+		c.JSON(http.StatusOK, gin.H{"matches": matches})
+		return
+	}
+
+	cursor, err := h.db.Artworks().Find(
+		c.Request.Context(),
+		bson.M{"userId": ownerID},
+		options.Find().SetSort(bson.D{{Key: "createdAt", Value: -1}}).SetLimit(100),
+	)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to check similar artwork"})
+		return
+	}
+	defer cursor.Close(c.Request.Context())
+
+	for cursor.Next(c.Request.Context()) {
+		var candidate models.Artwork
+		if err := cursor.Decode(&candidate); err != nil {
+			continue
+		}
+		score := duplicateParameterSimilarity(req.Parameters, candidate.Parameters)
+		if score >= 85 {
+			matchType := "similar"
+			matches = append(matches, duplicateArtworkMatch{
+				ID: candidate.ID, Title: candidate.Title, MatchType: matchType, Score: score,
+			})
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"matches": matches})
+}
+
+func duplicateParameterSimilarity(source, candidate map[string]any) int {
+	if len(source) == 0 || len(candidate) == 0 {
+		return 0
+	}
+	sourcePattern := getString(source, "pattern", "")
+	candidatePattern := getString(candidate, "pattern", "")
+	if sourcePattern != "" && candidatePattern == sourcePattern {
+		// Strong parameter-base match for the deterministic generator.
+		score := 85
+		sourceSeed := getInt(source, "seed", -1)
+		candidateSeed := getInt(candidate, "seed", -1)
+		if sourceSeed >= 0 && sourceSeed == candidateSeed {
+			score += 10
+		}
+		sourceComplexity := getInt(source, "complexity", -1)
+		candidateComplexity := getInt(candidate, "complexity", -1)
+		if sourceComplexity >= 0 && sourceComplexity == candidateComplexity {
+			score += 5
+		}
+		if score > 100 {
+			score = 100
+		}
+		return score
+	}
+	return 0
 }
 
 func (h *ArtworkHandler) persistImage(req models.CreateArtworkRequest) (string, error) {
@@ -830,11 +994,18 @@ func (h *ArtworkHandler) UpdateArtwork(c *gin.Context) {
 		return
 	}
 
+	duplicateHash, err := artworkDuplicateHash(req.Parameters)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid artwork parameters"})
+		return
+	}
+
 	changed := artwork.Title != req.Title ||
 		artwork.Description != req.Description ||
 		artwork.IsPublic != req.IsPublic ||
 		artwork.IsMature != req.IsMature ||
 		artwork.Category != req.Category ||
+		artwork.DuplicateHash != duplicateHash ||
 		!reflect.DeepEqual(artwork.Parameters, req.Parameters) ||
 		!reflect.DeepEqual(artwork.Tags, req.Tags) ||
 		!reflect.DeepEqual(artwork.Marketplace, req.Marketplace)
@@ -849,16 +1020,17 @@ func (h *ArtworkHandler) UpdateArtwork(c *gin.Context) {
 
 	update := bson.M{
 		"$set": bson.M{
-			"title":        req.Title,
-			"description":  req.Description,
-			"parameters":   req.Parameters,
-			"colorBuckets": colorBucketsFromParams(req.Parameters),
-			"tags":         req.Tags,
-			"isPublic":     req.IsPublic,
-			"isMature":     req.IsMature,
-			"marketplace":  req.Marketplace,
-			"category":     req.Category,
-			"updatedAt":    now,
+			"title":         req.Title,
+			"description":   req.Description,
+			"parameters":    req.Parameters,
+			"colorBuckets":  colorBucketsFromParams(req.Parameters),
+			"tags":          req.Tags,
+			"isPublic":      req.IsPublic,
+			"isMature":      req.IsMature,
+			"marketplace":   req.Marketplace,
+			"category":      req.Category,
+			"duplicateHash": duplicateHash,
+			"updatedAt":     now,
 		},
 	}
 

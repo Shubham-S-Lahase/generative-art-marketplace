@@ -99,6 +99,10 @@ const api = {
     const res = await client.post('/artworks', payload);
     return res.data;
   },
+  async checkDuplicateArtwork(parameters: Record<string, unknown>) {
+    const res = await client.post('/artworks/check-duplicate', { parameters });
+    return res.data;
+  },
   async updateArtwork(id, payload) {
     const res = await client.put(`/artworks/${id}`, payload);
     return res.data;

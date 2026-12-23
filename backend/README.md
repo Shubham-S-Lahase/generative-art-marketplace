@@ -93,6 +93,10 @@ bulk. Bulk actions first verify every selected item belongs to the requester.
 Artwork owners can also view up to 50 saved versions on the artwork detail
 page and restore an earlier state. Before a metadata edit or restore, the
 current artwork state is saved as a reversible snapshot.
+Artwork creation checks the authenticated owner's parameters for exact hashes
+and reports very similar deterministic parameter sets before saving. This is
+non-blocking for intentionally similar or remixed artwork; exact duplicates can
+only be saved after the creator confirms the warning.
 User reports can be reviewed, but account suspension is not currently supported.
 
 ## API Documentation

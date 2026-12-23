@@ -79,6 +79,7 @@ func Register(r *gin.Engine, db *database.MongoDB, wsHub *websocket.Hub, userHub
 
 	// Artworks
 	protected.POST("/artworks", artworkHandler.CreateArtwork)
+	protected.POST("/artworks/check-duplicate", artworkHandler.CheckDuplicateArtwork)
 	protected.POST("/artworks/bulk", artworkHandler.BulkManageArtworks)
 	protected.PUT("/artworks/:id", artworkHandler.UpdateArtwork)
 	protected.GET("/artworks/:id/versions", artworkHandler.GetArtworkVersions)
