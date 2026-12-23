@@ -90,6 +90,9 @@ government-ID or legal identity verification.
 Artwork owners can select up to 100 items on their profile to publish,
 unpublish, change mature-content flags, add or remove a tag, or delete them in
 bulk. Bulk actions first verify every selected item belongs to the requester.
+Artwork owners can also view up to 50 saved versions on the artwork detail
+page and restore an earlier state. Before a metadata edit or restore, the
+current artwork state is saved as a reversible snapshot.
 User reports can be reviewed, but account suspension is not currently supported.
 
 ## API Documentation

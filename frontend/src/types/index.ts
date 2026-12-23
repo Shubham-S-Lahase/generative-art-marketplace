@@ -113,6 +113,23 @@ export interface ArtParameters {
   [key: string]: unknown;
 }
 
+export interface ArtworkVersion {
+  id: string;
+  artworkId: string;
+  version: number;
+  title: string;
+  description: string;
+  parameters?: ArtParameters;
+  tags?: string[];
+  imageUrl?: string;
+  previewUrl?: string;
+  isPublic: boolean;
+  isMature?: boolean;
+  category?: string;
+  marketplace?: ArtworkMarketplace;
+  createdAt: string;
+}
+
 export interface Artwork {
   id?: string;
   _id?: string;

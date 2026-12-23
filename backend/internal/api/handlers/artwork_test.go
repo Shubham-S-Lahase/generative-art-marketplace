@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -105,5 +106,40 @@ func TestValidateBulkArtworkAction(t *testing.T) {
 		if (err == nil) != testCase.valid {
 			t.Errorf("validateBulkArtworkAction(%q, %q) error = %v, valid %t", testCase.action, testCase.tag, err, testCase.valid)
 		}
+	}
+}
+
+func TestArtworkVersionFromPreservesEditableState(t *testing.T) {
+	artworkID := primitive.NewObjectID()
+	userID := primitive.NewObjectID()
+	artwork := models.Artwork{
+		ID:          artworkID,
+		UserID:      userID,
+		Title:       "Before",
+		Description: "Previous description",
+		Parameters:  map[string]any{"seed": float64(42)},
+		Tags:        []string{"abstract"},
+		ImageURL:    "https://example.com/before.png",
+		PreviewURL:  "https://example.com/before-preview.png",
+		IsPublic:    true,
+		IsMature:    true,
+		Category:    "digital",
+		Marketplace: models.MarketplaceInfo{ForSale: true, Price: 25},
+	}
+
+	version := artworkVersionFrom(artwork, 3)
+	if version.ArtworkID != artworkID || version.UserID != userID || version.Version != 3 {
+		t.Fatalf("unexpected version identity: %#v", version)
+	}
+	if version.Title != artwork.Title || version.Description != artwork.Description {
+		t.Fatalf("editable text was not preserved: %#v", version)
+	}
+	if version.ImageURL != artwork.ImageURL || version.PreviewURL != artwork.PreviewURL {
+		t.Fatalf("image references were not preserved: %#v", version)
+	}
+	if !reflect.DeepEqual(version.Parameters, artwork.Parameters) ||
+		!reflect.DeepEqual(version.Tags, artwork.Tags) ||
+		!reflect.DeepEqual(version.Marketplace, artwork.Marketplace) {
+		t.Fatalf("artwork settings were not preserved: %#v", version)
 	}
 }

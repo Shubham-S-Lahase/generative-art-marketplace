@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Heart, MessageCircle, Share2, ArrowLeft, Edit, X, Save, ShoppingCart, Shield, Download, Flag, BadgeCheck } from 'lucide-react';
+import { Heart, MessageCircle, Share2, ArrowLeft, Edit, X, Save, ShoppingCart, Shield, Download, Flag, BadgeCheck, Clock3, RotateCcw } from 'lucide-react';
 import { usePageMeta } from '../hooks/usePageMeta';
 import api from '../services/api';
 import { useAuth } from '../hooks/useAuth';
@@ -10,7 +10,7 @@ import CommentItem from './CommentItem';
 import ArtworkCard from './ArtworkCard';
 import MockCheckoutModal from './MockCheckoutModal';
 import { normalizeArtworkCards } from '../utils/artworks';
-import type { Artwork } from '../types';
+import type { Artwork, ArtworkVersion } from '../types';
 import { isSameUser } from '../utils/userId';
 import { pushLocalRecentlyViewed } from '../utils/recentlyViewed';
 
@@ -30,6 +30,9 @@ const ArtworkDetail = () => {
   const [ownership, setOwnership] = useState({ owned: false, license: '', terms: '' });
   const [checkoutLicense, setCheckoutLicense] = useState(null);
   const [similarArtworks, setSimilarArtworks] = useState<Artwork[]>([]);
+  const [versions, setVersions] = useState<ArtworkVersion[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [restoringVersionId, setRestoringVersionId] = useState('');
   const [editData, setEditData] = useState({
     title: '',
     description: '',
@@ -63,6 +66,18 @@ const ArtworkDetail = () => {
         setComments(Array.isArray(comm) ? comm : []);
         setSimilarArtworks(normalizeArtworkCards(Array.isArray(similar) ? similar : []));
         pushLocalRecentlyViewed(id);
+
+        if (currentUser && isSameUser(art.userId, currentUser)) {
+          try {
+            setHistoryLoading(true);
+            const history = await api.getArtworkVersions(id);
+            if (!cancelled) setVersions(history.versions || []);
+          } catch {
+            if (!cancelled) setVersions([]);
+          } finally {
+            if (!cancelled) setHistoryLoading(false);
+          }
+        }
 
         if (currentUser) {
           try {
@@ -289,11 +304,33 @@ const ArtworkDetail = () => {
       await api.updateArtwork(id, payload);
       setArtwork(prev => prev ? { ...prev, ...payload } : prev);
       setIsEditing(false);
+      try {
+        const history = await api.getArtworkVersions(id);
+        setVersions(history.versions || []);
+      } catch {
+        // History refresh is best-effort after a successful update.
+      }
       alert('Artwork updated successfully!');
     } catch (error) {
       console.error('Error updating artwork:', error);
       const errorMessage = error.response?.data?.error || error.message || 'Failed to update artwork';
       alert(`Failed to update artwork: ${errorMessage}`);
+    }
+  };
+
+  const restoreVersion = async (version: ArtworkVersion) => {
+    if (!id || !window.confirm(`Restore version ${version.version}? The current state will be saved as another history entry first.`)) return;
+    try {
+      setRestoringVersionId(version.id);
+      await api.restoreArtworkVersion(id, version.id);
+      await loadData();
+      const history = await api.getArtworkVersions(id);
+      setVersions(history.versions || []);
+    } catch (error: unknown) {
+      const requestError = error as { response?: { data?: { error?: string } } };
+      alert(requestError.response?.data?.error || 'Failed to restore artwork version');
+    } finally {
+      setRestoringVersionId('');
     }
   };
 
@@ -550,6 +587,47 @@ const ArtworkDetail = () => {
                 <h3 className="font-semibold mb-2">Parameters</h3>
                 <pre className="bg-gray-100 dark:bg-gray-900 text-xs p-3 rounded">{JSON.stringify(artwork.parameters, null, 2)}</pre>
               </div>
+
+              {isOwner && (
+                <div className="border-t border-gray-200 dark:border-gray-700 pt-4">
+                  <div className="flex items-center gap-2 mb-3">
+                    <Clock3 className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+                    <h3 className="font-semibold">Version history</h3>
+                  </div>
+                  {historyLoading ? (
+                    <p className="text-sm text-gray-500 dark:text-gray-400">Loading history...</p>
+                  ) : versions.length === 0 ? (
+                    <p className="text-sm text-gray-500 dark:text-gray-400">No earlier saved versions.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {versions.map((version) => (
+                        <div
+                          key={version.id}
+                          className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 dark:border-gray-700 p-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-gray-900 dark:text-white truncate">
+                              Version {version.version}: {version.title}
+                            </p>
+                            <p className="text-xs text-gray-500 dark:text-gray-400">
+                              Saved {new Date(version.createdAt).toLocaleString()}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void restoreVersion(version)}
+                            disabled={restoringVersionId === version.id}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-indigo-300 dark:border-indigo-700 px-3 py-2 text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 disabled:opacity-50"
+                          >
+                            <RotateCcw className="h-4 w-4" />
+                            {restoringVersionId === version.id ? 'Restoring...' : 'Restore'}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {ownership.owned && (
                 <div className="p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg">

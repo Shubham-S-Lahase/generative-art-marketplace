@@ -2,8 +2,10 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -828,6 +830,23 @@ func (h *ArtworkHandler) UpdateArtwork(c *gin.Context) {
 		return
 	}
 
+	changed := artwork.Title != req.Title ||
+		artwork.Description != req.Description ||
+		artwork.IsPublic != req.IsPublic ||
+		artwork.IsMature != req.IsMature ||
+		artwork.Category != req.Category ||
+		!reflect.DeepEqual(artwork.Parameters, req.Parameters) ||
+		!reflect.DeepEqual(artwork.Tags, req.Tags) ||
+		!reflect.DeepEqual(artwork.Marketplace, req.Marketplace)
+
+	now := time.Now()
+	if changed {
+		if err := h.createArtworkVersion(c.Request.Context(), artwork); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save artwork history"})
+			return
+		}
+	}
+
 	update := bson.M{
 		"$set": bson.M{
 			"title":        req.Title,
@@ -838,7 +857,8 @@ func (h *ArtworkHandler) UpdateArtwork(c *gin.Context) {
 			"isPublic":     req.IsPublic,
 			"isMature":     req.IsMature,
 			"marketplace":  req.Marketplace,
-			"updatedAt":    time.Now(),
+			"category":     req.Category,
+			"updatedAt":    now,
 		},
 	}
 
@@ -849,6 +869,179 @@ func (h *ArtworkHandler) UpdateArtwork(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Artwork updated successfully"})
+}
+
+const maxArtworkVersions = 50
+
+func artworkVersionFrom(artwork models.Artwork, version int) models.ArtworkVersion {
+	return models.ArtworkVersion{
+		ArtworkID:   artwork.ID,
+		UserID:      artwork.UserID,
+		Version:     version,
+		Title:       artwork.Title,
+		Description: artwork.Description,
+		Parameters:  artwork.Parameters,
+		Tags:        artwork.Tags,
+		ImageURL:    artwork.ImageURL,
+		PreviewURL:  artwork.PreviewURL,
+		IsPublic:    artwork.IsPublic,
+		IsMature:    artwork.IsMature,
+		Category:    artwork.Category,
+		Marketplace: artwork.Marketplace,
+		CreatedAt:   time.Now(),
+	}
+}
+
+func (h *ArtworkHandler) createArtworkVersion(ctx context.Context, artwork models.Artwork) error {
+	count, err := h.db.ArtworkVersions().CountDocuments(ctx, bson.M{"artworkId": artwork.ID})
+	if err != nil {
+		return err
+	}
+	version := int(count) + 1
+	snapshot := artworkVersionFrom(artwork, version)
+	if _, err := h.db.ArtworkVersions().InsertOne(ctx, snapshot); err != nil {
+		return err
+	}
+
+	cursor, err := h.db.ArtworkVersions().Find(
+		ctx,
+		bson.M{"artworkId": artwork.ID},
+		options.Find().SetSort(bson.D{{Key: "createdAt", Value: -1}}).SetSkip(maxArtworkVersions),
+	)
+	if err != nil {
+		return nil
+	}
+	defer cursor.Close(ctx)
+	var oldVersions []models.ArtworkVersion
+	if err := cursor.All(ctx, &oldVersions); err != nil {
+		return nil
+	}
+	ids := make([]primitive.ObjectID, 0, len(oldVersions))
+	for _, oldVersion := range oldVersions {
+		ids = append(ids, oldVersion.ID)
+	}
+	if len(ids) > 0 {
+		_, _ = h.db.ArtworkVersions().DeleteMany(ctx, bson.M{"_id": bson.M{"$in": ids}})
+	}
+	return nil
+}
+
+func (h *ArtworkHandler) GetArtworkVersions(c *gin.Context) {
+	artworkID, err := primitive.ObjectIDFromHex(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid artwork ID"})
+		return
+	}
+	userID, exists := c.Get("userID")
+	ownerID, ok := userID.(primitive.ObjectID)
+	if !exists || !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
+		return
+	}
+
+	var artwork models.Artwork
+	if err := h.db.Artworks().FindOne(c.Request.Context(), bson.M{
+		"_id": artworkID, "userId": ownerID,
+	}).Decode(&artwork); err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Artwork not found or not owned by user"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify artwork ownership"})
+		return
+	}
+
+	cursor, err := h.db.ArtworkVersions().Find(
+		c.Request.Context(),
+		bson.M{"artworkId": artworkID},
+		options.Find().SetSort(bson.D{{Key: "createdAt", Value: -1}}).SetLimit(maxArtworkVersions),
+	)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch artwork history"})
+		return
+	}
+	defer cursor.Close(c.Request.Context())
+
+	var versions []models.ArtworkVersion
+	if err := cursor.All(c.Request.Context(), &versions); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to decode artwork history"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"versions": versions})
+}
+
+func (h *ArtworkHandler) RestoreArtworkVersion(c *gin.Context) {
+	artworkID, err := primitive.ObjectIDFromHex(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid artwork ID"})
+		return
+	}
+	versionID, err := primitive.ObjectIDFromHex(c.Param("versionId"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid version ID"})
+		return
+	}
+	userID, exists := c.Get("userID")
+	ownerID, ok := userID.(primitive.ObjectID)
+	if !exists || !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
+		return
+	}
+
+	var artwork models.Artwork
+	if err := h.db.Artworks().FindOne(c.Request.Context(), bson.M{
+		"_id": artworkID, "userId": ownerID,
+	}).Decode(&artwork); err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Artwork not found or not owned by user"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify artwork ownership"})
+		return
+	}
+
+	var version models.ArtworkVersion
+	if err := h.db.ArtworkVersions().FindOne(c.Request.Context(), bson.M{
+		"_id": versionID, "artworkId": artworkID, "userId": ownerID,
+	}).Decode(&version); err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Artwork version not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load artwork version"})
+		return
+	}
+
+	if err := h.createArtworkVersion(c.Request.Context(), artwork); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to preserve current artwork state"})
+		return
+	}
+	now := time.Now()
+	result, err := h.db.Artworks().UpdateOne(c.Request.Context(), bson.M{
+		"_id": artworkID, "userId": ownerID,
+	}, bson.M{"$set": bson.M{
+		"title":        version.Title,
+		"description":  version.Description,
+		"parameters":   version.Parameters,
+		"colorBuckets": colorBucketsFromParams(version.Parameters),
+		"tags":         version.Tags,
+		"imageUrl":     version.ImageURL,
+		"previewUrl":   version.PreviewURL,
+		"isPublic":     version.IsPublic,
+		"isMature":     version.IsMature,
+		"category":     version.Category,
+		"marketplace":  version.Marketplace,
+		"updatedAt":    now,
+	}})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to restore artwork version"})
+		return
+	}
+	if result.MatchedCount == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Artwork not found or not owned by user"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Artwork version restored"})
 }
 
 const maxBulkArtworkCount = 100

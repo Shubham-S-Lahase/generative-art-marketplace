@@ -103,6 +103,24 @@ type Artwork struct {
 	UpdatedAt    time.Time           `bson:"updatedAt" json:"updatedAt"`
 }
 
+type ArtworkVersion struct {
+	ID          primitive.ObjectID `bson:"_id,omitempty" json:"id"`
+	ArtworkID   primitive.ObjectID `bson:"artworkId" json:"artworkId"`
+	UserID      primitive.ObjectID `bson:"userId" json:"userId"`
+	Version     int                `bson:"version" json:"version"`
+	Title       string             `bson:"title" json:"title"`
+	Description string             `bson:"description" json:"description"`
+	Parameters  map[string]any     `bson:"parameters" json:"parameters"`
+	Tags        []string           `bson:"tags,omitempty" json:"tags,omitempty"`
+	ImageURL    string             `bson:"imageUrl,omitempty" json:"imageUrl,omitempty"`
+	PreviewURL  string             `bson:"previewUrl,omitempty" json:"previewUrl,omitempty"`
+	IsPublic    bool               `bson:"isPublic" json:"isPublic"`
+	IsMature    bool               `bson:"isMature,omitempty" json:"isMature,omitempty"`
+	Category    string             `bson:"category,omitempty" json:"category,omitempty"`
+	Marketplace MarketplaceInfo    `bson:"marketplace,omitempty" json:"marketplace,omitempty"`
+	CreatedAt   time.Time          `bson:"createdAt" json:"createdAt"`
+}
+
 type CreateArtworkRequest struct {
 	Title       string          `json:"title" binding:"required"`
 	Description string          `json:"description"`

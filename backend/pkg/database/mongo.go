@@ -149,6 +149,9 @@ func (db *MongoDB) Purchases() *mongo.Collection     { return db.Database.Collec
 func (db *MongoDB) ArtworkViews() *mongo.Collection  { return db.Database.Collection("artwork_views") }
 func (db *MongoDB) Presets() *mongo.Collection       { return db.Database.Collection("presets") }
 func (db *MongoDB) Reports() *mongo.Collection       { return db.Database.Collection("reports") }
+func (db *MongoDB) ArtworkVersions() *mongo.Collection {
+	return db.Database.Collection("artwork_versions")
+}
 func (db *MongoDB) PasswordResets() *mongo.Collection {
 	return db.Database.Collection("password_resets")
 }

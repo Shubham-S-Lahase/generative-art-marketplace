@@ -103,6 +103,14 @@ const api = {
     const res = await client.put(`/artworks/${id}`, payload);
     return res.data;
   },
+  async getArtworkVersions(id: string) {
+    const res = await client.get(`/artworks/${id}/versions`);
+    return res.data;
+  },
+  async restoreArtworkVersion(id: string, versionId: string) {
+    const res = await client.post(`/artworks/${id}/versions/${versionId}/restore`);
+    return res.data;
+  },
   async bulkManageArtworks(ids: string[], action: string, tag?: string) {
     const res = await client.post('/artworks/bulk', { ids, action, tag });
     return res.data;
