@@ -99,6 +99,8 @@ non-blocking for intentionally similar or remixed artwork; exact duplicates can
 only be saved after the creator confirms the warning.
 Owners can export up to 100 selected profile artworks as a ZIP containing each
 image plus JSON metadata and a manifest.
+Exports can include a configurable text watermark in PNG/SVG creator exports or
+as a text layer on decodable PNG/JPEG files in batch ZIP exports.
 User reports can be reviewed, but account suspension is not currently supported.
 
 ## API Documentation

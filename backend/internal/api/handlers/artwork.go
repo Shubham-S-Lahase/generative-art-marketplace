@@ -9,6 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"net/http"
 	"reflect"
@@ -1307,7 +1312,11 @@ func (h *ArtworkHandler) ExportSelectedArtworks(c *gin.Context) {
 		return
 	}
 	var req struct {
-		IDs []string `json:"ids" binding:"required"`
+		IDs               []string `json:"ids" binding:"required"`
+		Watermark         bool     `json:"watermark"`
+		WatermarkText     string   `json:"watermarkText"`
+		WatermarkOpacity  int      `json:"watermarkOpacity"`
+		WatermarkPosition string   `json:"watermarkPosition"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -1317,6 +1326,20 @@ func (h *ArtworkHandler) ExportSelectedArtworks(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
+	}
+	req.WatermarkText = strings.TrimSpace(req.WatermarkText)
+	if len(req.WatermarkText) > 80 {
+		req.WatermarkText = req.WatermarkText[:80]
+	}
+	if req.WatermarkOpacity < 10 {
+		req.WatermarkOpacity = 10
+	}
+	if req.WatermarkOpacity > 100 {
+		req.WatermarkOpacity = 100
+	}
+	req.WatermarkPosition = strings.ToLower(strings.TrimSpace(req.WatermarkPosition))
+	if req.WatermarkPosition != "center" && req.WatermarkPosition != "bottom-left" && req.WatermarkPosition != "bottom-right" {
+		req.WatermarkPosition = "bottom-right"
 	}
 
 	cursor, err := h.db.Artworks().Find(
@@ -1344,6 +1367,12 @@ func (h *ArtworkHandler) ExportSelectedArtworks(c *gin.Context) {
 	manifest := gin.H{
 		"exportedAt": time.Now().UTC(),
 		"artworks":   make([]gin.H, 0, len(artworks)),
+	}
+	if req.Watermark {
+		manifest["watermark"] = gin.H{
+			"text": req.WatermarkText, "opacity": req.WatermarkOpacity,
+			"position": req.WatermarkPosition,
+		}
 	}
 	exported := manifest["artworks"].([]gin.H)
 	client := &http.Client{Timeout: 30 * time.Second}
@@ -1383,17 +1412,35 @@ func (h *ArtworkHandler) ExportSelectedArtworks(c *gin.Context) {
 				entry["image"] = gin.H{"exported": false, "reason": fmt.Sprintf("Image URL returned %d", response.StatusCode)}
 			} else {
 				extension := exportImageExtension(response.Header.Get("Content-Type"), imageURL)
-				writer, err := zipWriter.Create(filename + extension)
-				if err == nil {
-					written, copyErr := io.Copy(writer, response.Body)
-					entry["image"] = gin.H{
-						"exported": copyErr == nil && written > 0,
-						"filename": filename + extension,
-					}
-					if copyErr != nil || written == 0 {
-						entry["image"] = gin.H{"exported": false, "reason": "Image download was incomplete"}
-					}
+				imageBytes, readErr := io.ReadAll(response.Body)
+				response.Body.Close()
+				if readErr != nil || len(imageBytes) == 0 {
+					entry["image"] = gin.H{"exported": false, "reason": "Image download was incomplete"}
 				} else {
+					exportBytes := imageBytes
+					if req.Watermark && req.WatermarkText != "" {
+						if watermarked, err := addRasterWatermark(imageBytes, req.WatermarkText, req.WatermarkOpacity, req.WatermarkPosition); err == nil {
+							exportBytes = watermarked
+							extension = ".png"
+						} else {
+							entry["watermark"] = gin.H{"applied": false, "reason": err.Error()}
+						}
+					}
+					writer, err := zipWriter.Create(filename + extension)
+					if err == nil {
+						written, copyErr := writer.Write(exportBytes)
+						entry["image"] = gin.H{
+							"exported": copyErr == nil && written > 0,
+							"filename": filename + extension,
+						}
+						if copyErr != nil || written == 0 {
+							entry["image"] = gin.H{"exported": false, "reason": "Could not write archive image"}
+						}
+					} else {
+						entry["image"] = gin.H{"exported": false, "reason": "Could not create archive entry"}
+					}
+				}
+				if entry["image"] == nil {
 					entry["image"] = gin.H{"exported": false, "reason": "Could not create archive entry"}
 				}
 			}
@@ -1414,6 +1461,122 @@ func (h *ArtworkHandler) ExportSelectedArtworks(c *gin.Context) {
 
 	c.Header("Content-Disposition", `attachment; filename="artworks-export.zip"`)
 	c.Data(http.StatusOK, "application/zip", archive.Bytes())
+}
+
+func addRasterWatermark(data []byte, text string, opacity int, position string) ([]byte, error) {
+	var source image.Image
+	var err error
+	if decoded, pngErr := png.Decode(bytes.NewReader(data)); pngErr == nil {
+		source = decoded
+	} else if decoded, jpegErr := jpeg.Decode(bytes.NewReader(data)); jpegErr == nil {
+		source = decoded
+	} else {
+		err = fmt.Errorf("unsupported raster format")
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	bounds := source.Bounds()
+	output := image.NewNRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
+	draw.Draw(output, output.Bounds(), source, bounds.Min, draw.Src)
+
+	alpha := uint8((opacity * 255) / 100)
+	watermarkColor := color.NRGBA{R: 255, G: 255, B: 255, A: alpha}
+	scale := 2
+	if bounds.Dx() > 1000 {
+		scale = 4
+	}
+	text = strings.ToUpper(strings.TrimSpace(text))
+	charWidth := 6 * scale
+	textWidth := len([]rune(text)) * charWidth
+	margin := 12 * scale
+	x := bounds.Dx() - textWidth - margin
+	y := bounds.Dy() - (7 * scale) - margin
+	if position == "center" {
+		x = (bounds.Dx() - textWidth) / 2
+		y = (bounds.Dy() - 7*scale) / 2
+	} else if position == "bottom-left" {
+		x = margin
+		y = bounds.Dy() - (7 * scale) - margin
+	}
+	if x < 0 {
+		x = 0
+	}
+	if y < 0 {
+		y = 0
+	}
+
+	cursorX := x
+	for _, char := range []rune(text) {
+		drawBitmapCharacter(output, cursorX, y, scale, char, watermarkColor)
+		cursorX += charWidth
+	}
+
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, output); err != nil {
+		return nil, err
+	}
+	return encoded.Bytes(), nil
+}
+
+func drawBitmapCharacter(destination *image.NRGBA, x, y, scale int, char rune, col color.NRGBA) {
+	pattern := [7]string{
+		"00000", "00000", "00000", "00000", "00000", "00000", "00000",
+	}
+	if char >= 'A' && char <= 'Z' {
+		switch char {
+		case 'A':
+			pattern = [7]string{"01110", "10001", "10001", "11111", "10001", "10001", "10001"}
+		case 'B':
+			pattern = [7]string{"11110", "10001", "10001", "11110", "10001", "10001", "11110"}
+		case 'C':
+			pattern = [7]string{"01111", "10000", "10000", "10000", "10000", "10000", "01111"}
+		case 'I':
+			pattern = [7]string{"11111", "00100", "00100", "00100", "00100", "00100", "11111"}
+		case 'L':
+			pattern = [7]string{"10000", "10000", "10000", "10000", "10000", "10000", "11111"}
+		case 'M':
+			pattern = [7]string{"10001", "11011", "10101", "10101", "10001", "10001", "10001"}
+		case 'O':
+			pattern = [7]string{"01110", "10001", "10001", "10001", "10001", "10001", "01110"}
+		case 'R':
+			pattern = [7]string{"11110", "10001", "10001", "11110", "10100", "10010", "10001"}
+		case 'S':
+			pattern = [7]string{"01111", "10000", "10000", "01110", "00001", "00001", "11110"}
+		case 'T':
+			pattern = [7]string{"11111", "00100", "00100", "00100", "00100", "00100", "00100"}
+		case 'U':
+			pattern = [7]string{"10001", "10001", "10001", "10001", "10001", "10001", "01110"}
+		case 'X':
+			pattern = [7]string{"10001", "10001", "01010", "00100", "01010", "10001", "10001"}
+		case 'Y':
+			pattern = [7]string{"10001", "10001", "01010", "00100", "00100", "00100", "00100"}
+		}
+	}
+	if char >= '0' && char <= '9' {
+		pattern = [7]string{"01110", "10001", "10011", "10101", "11001", "10001", "01110"}
+		if char == '1' {
+			pattern = [7]string{"00100", "01100", "00100", "00100", "00100", "00100", "01110"}
+		}
+	}
+	for row, line := range pattern {
+		for column, pixel := range line {
+			if pixel != '1' {
+				continue
+			}
+			for dy := 0; dy < scale; dy++ {
+				for dx := 0; dx < scale; dx++ {
+					px := x + column*scale + dx
+					py := y + row*scale + dy
+					if px >= destination.Bounds().Min.X && px < destination.Bounds().Max.X &&
+						py >= destination.Bounds().Min.Y && py < destination.Bounds().Max.Y {
+						destination.SetNRGBA(px, py, col)
+					}
+				}
+			}
+		}
+	}
 }
 
 func safeExportFilename(title string) string {

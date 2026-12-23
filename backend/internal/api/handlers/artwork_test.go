@@ -1,6 +1,10 @@
 package handlers
 
 import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http/httptest"
 	"reflect"
 	"testing"
@@ -203,5 +207,30 @@ func TestExportImageExtension(t *testing.T) {
 	}
 	if got := exportImageExtension("application/octet-stream", "https://example.com/file"); got != ".img" {
 		t.Errorf("fallback extension = %q, want .img", got)
+	}
+}
+
+func TestAddRasterWatermarkProducesPNG(t *testing.T) {
+	source := image.NewNRGBA(image.Rect(0, 0, 320, 240))
+	for y := 0; y < 240; y++ {
+		for x := 0; x < 320; x++ {
+			source.SetNRGBA(x, y, color.NRGBA{R: 20, G: 40, B: 80, A: 255})
+		}
+	}
+	var sourceBytes bytes.Buffer
+	if err := png.Encode(&sourceBytes, source); err != nil {
+		t.Fatalf("png.Encode() error = %v", err)
+	}
+
+	watermarked, err := addRasterWatermark(sourceBytes.Bytes(), "TEST", 35, "bottom-right")
+	if err != nil {
+		t.Fatalf("addRasterWatermark() error = %v", err)
+	}
+	decoded, err := png.Decode(bytes.NewReader(watermarked))
+	if err != nil {
+		t.Fatalf("watermarked output is not PNG: %v", err)
+	}
+	if decoded.Bounds().Dx() != 320 || decoded.Bounds().Dy() != 240 {
+		t.Fatalf("watermarked dimensions = %dx%d, want 320x240", decoded.Bounds().Dx(), decoded.Bounds().Dy())
 	}
 }

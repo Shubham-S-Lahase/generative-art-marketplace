@@ -42,6 +42,10 @@ const Profile = () => {
   const [bulkTag, setBulkTag] = useState('');
   const [bulkLoading, setBulkLoading] = useState(false);
   const [bulkError, setBulkError] = useState('');
+  const [batchWatermarkEnabled, setBatchWatermarkEnabled] = useState(false);
+  const [batchWatermarkText, setBatchWatermarkText] = useState('');
+  const [batchWatermarkOpacity, setBatchWatermarkOpacity] = useState(35);
+  const [batchWatermarkPosition, setBatchWatermarkPosition] = useState('bottom-right');
   const [editForm, setEditForm] = useState({
     bio: '',
     location: '',
@@ -317,7 +321,12 @@ const Profile = () => {
       setBulkLoading(true);
       setBulkError('');
       try {
-        const blob = await api.exportArtworks(Array.from(selectedArtworkIds));
+        const blob = await api.exportArtworks(Array.from(selectedArtworkIds), {
+          enabled: batchWatermarkEnabled,
+          text: batchWatermarkText,
+          opacity: batchWatermarkOpacity,
+          position: batchWatermarkPosition,
+        });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
@@ -678,10 +687,56 @@ const Profile = () => {
                     className="w-32 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-sm"
                   />
                 )}
+                {bulkAction === 'export' && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                      <input
+                        type="checkbox"
+                        checked={batchWatermarkEnabled}
+                        onChange={(event) => setBatchWatermarkEnabled(event.target.checked)}
+                        className="rounded"
+                      />
+                      Watermark
+                    </label>
+                    {batchWatermarkEnabled && (
+                      <>
+                        <input
+                          value={batchWatermarkText}
+                          onChange={(event) => setBatchWatermarkText(event.target.value.slice(0, 80))}
+                          placeholder="Watermark text"
+                          aria-label="Batch watermark text"
+                          className="w-36 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-2 py-2 text-sm"
+                        />
+                        <select
+                          value={batchWatermarkPosition}
+                          onChange={(event) => setBatchWatermarkPosition(event.target.value)}
+                          aria-label="Batch watermark position"
+                          className="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-2 py-2 text-sm"
+                        >
+                          <option value="bottom-right">Bottom right</option>
+                          <option value="bottom-left">Bottom left</option>
+                          <option value="center">Center</option>
+                        </select>
+                        <label className="text-xs text-gray-600 dark:text-gray-400">
+                          {batchWatermarkOpacity}% opacity
+                          <input
+                            type="range"
+                            min="10"
+                            max="100"
+                            step="5"
+                            value={batchWatermarkOpacity}
+                            onChange={(event) => setBatchWatermarkOpacity(parseInt(event.target.value))}
+                            className="block w-24"
+                          />
+                        </label>
+                      </>
+                    )}
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={() => void applyBulkAction()}
-                  disabled={bulkLoading || selectedArtworkIds.size === 0 || ((bulkAction === 'add_tag' || bulkAction === 'remove_tag') && !bulkTag.trim())}
+                  disabled={bulkLoading || selectedArtworkIds.size === 0 || ((bulkAction === 'add_tag' || bulkAction === 'remove_tag') && !bulkTag.trim()) || (bulkAction === 'export' && batchWatermarkEnabled && !batchWatermarkText.trim())}
                   className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50 ${
                     bulkAction === 'delete' ? 'bg-red-600 hover:bg-red-700' : 'bg-indigo-600 hover:bg-indigo-700'
                   }`}

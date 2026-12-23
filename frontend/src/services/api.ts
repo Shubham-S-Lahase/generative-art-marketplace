@@ -119,8 +119,14 @@ const api = {
     const res = await client.post('/artworks/bulk', { ids, action, tag });
     return res.data;
   },
-  async exportArtworks(ids: string[]) {
-    const res = await client.post('/artworks/export/batch', { ids }, { responseType: 'blob' });
+  async exportArtworks(ids: string[], watermark: { enabled: boolean; text: string; opacity: number; position: string }) {
+    const res = await client.post('/artworks/export/batch', {
+      ids,
+      watermark: watermark.enabled,
+      watermarkText: watermark.text,
+      watermarkOpacity: watermark.opacity,
+      watermarkPosition: watermark.position,
+    }, { responseType: 'blob' });
     return res.data;
   },
   async likeArtwork(id) {

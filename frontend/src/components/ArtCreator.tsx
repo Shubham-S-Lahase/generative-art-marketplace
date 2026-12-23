@@ -58,6 +58,10 @@ const ArtCreator = () => {
   const animationRef = useRef(null);
   const [canvasSize, setCanvasSize] = useState({ width: 800, height: 600 });
   const [exportQuality, setExportQuality] = useState(1.0); // 0.5 to 2.0 multiplier
+  const [watermarkEnabled, setWatermarkEnabled] = useState(false);
+  const [watermarkText, setWatermarkText] = useState('');
+  const [watermarkOpacity, setWatermarkOpacity] = useState(35);
+  const [watermarkPosition, setWatermarkPosition] = useState<'bottom-right' | 'bottom-left' | 'center'>('bottom-right');
   const [showFullscreen, setShowFullscreen] = useState(false);
 
   const colorPalettes = [
@@ -1040,7 +1044,7 @@ const ArtCreator = () => {
 
   const downloadArtwork = (format = 'png') => {
     if (format === 'png') {
-    const canvas = canvasRef.current;
+      const canvas = canvasRef.current;
       // Create high-resolution export canvas
       const exportWidth = canvasSize.width * exportQuality;
       const exportHeight = canvasSize.height * exportQuality;
@@ -1048,16 +1052,57 @@ const ArtCreator = () => {
       exportCanvas.width = exportWidth;
       exportCanvas.height = exportHeight;
       const exportCtx = exportCanvas.getContext('2d');
-      
+      if (!exportCtx) return;
       // Scale and draw
       exportCtx.drawImage(canvas, 0, 0, exportWidth, exportHeight);
-      
-    const link = document.createElement('a');
-    link.download = `artwork-${parameters.seed}.png`;
+      if (watermarkEnabled && watermarkText.trim()) {
+        const fontSize = Math.max(18, Math.round(exportWidth * 0.028));
+        exportCtx.save();
+        exportCtx.font = `600 ${fontSize}px sans-serif`;
+        exportCtx.textBaseline = 'bottom';
+        exportCtx.fillStyle = `rgba(255,255,255,${watermarkOpacity / 100})`;
+        exportCtx.strokeStyle = `rgba(0,0,0,${Math.max(0.15, watermarkOpacity / 200)})`;
+        exportCtx.lineWidth = Math.max(1, fontSize / 12);
+        const metrics = exportCtx.measureText(watermarkText.trim());
+        const margin = Math.round(fontSize * 0.7);
+        let x = exportWidth - metrics.width - margin;
+        let y = exportHeight - margin;
+        if (watermarkPosition === 'bottom-left') {
+          x = margin;
+        } else if (watermarkPosition === 'center') {
+          x = (exportWidth - metrics.width) / 2;
+          y = exportHeight / 2;
+        }
+        exportCtx.strokeText(watermarkText.trim(), x, y);
+        exportCtx.fillText(watermarkText.trim(), x, y);
+        exportCtx.restore();
+      }
+      const link = document.createElement('a');
+      link.download = `artwork-${parameters.seed}.png`;
       link.href = exportCanvas.toDataURL('image/png');
-    link.click();
+      link.click();
     } else if (format === 'svg') {
-      const svg = generateSVG();
+      let svg = generateSVG();
+      if (watermarkEnabled && watermarkText.trim()) {
+        const escapedText = watermarkText
+          .trim()
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+        const anchor = watermarkPosition === 'bottom-left'
+          ? 'start'
+          : watermarkPosition === 'center'
+            ? 'middle'
+            : 'end';
+        const x = watermarkPosition === 'bottom-left'
+          ? '24'
+          : watermarkPosition === 'center'
+            ? '400'
+            : '776';
+        const y = watermarkPosition === 'center' ? '300' : '576';
+        svg = svg.replace('</svg>', `<text x="${x}" y="${y}" text-anchor="${anchor}" fill="white" fill-opacity="${watermarkOpacity / 100}" stroke="rgba(0,0,0,0.35)" stroke-width="1" font-family="sans-serif" font-size="28" font-weight="600">${escapedText}</text></svg>`);
+      }
       const blob = new Blob([svg], { type: 'image/svg+xml' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -1779,6 +1824,53 @@ const ArtCreator = () => {
                           className="w-full cursor-grab active:cursor-grabbing"
                           onClick={(e) => e.stopPropagation()}
                         />
+                      </div>
+                      <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 space-y-2">
+                        <label className="flex items-center gap-2 text-xs font-medium text-gray-700 dark:text-gray-300">
+                          <input
+                            type="checkbox"
+                            checked={watermarkEnabled}
+                            onChange={(event) => setWatermarkEnabled(event.target.checked)}
+                            className="rounded"
+                          />
+                          Add watermark
+                        </label>
+                        {watermarkEnabled && (
+                          <>
+                            <input
+                              type="text"
+                              value={watermarkText}
+                              onChange={(event) => setWatermarkText(event.target.value.slice(0, 80))}
+                              placeholder="Watermark text"
+                              aria-label="Watermark text"
+                              className="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-2 py-1 text-xs"
+                            />
+                            <div className="grid grid-cols-2 gap-2">
+                              <select
+                                value={watermarkPosition}
+                                onChange={(event) => setWatermarkPosition(event.target.value as 'bottom-right' | 'bottom-left' | 'center')}
+                                aria-label="Watermark position"
+                                className="rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-2 py-1 text-xs"
+                              >
+                                <option value="bottom-right">Bottom right</option>
+                                <option value="bottom-left">Bottom left</option>
+                                <option value="center">Center</option>
+                              </select>
+                              <label className="text-xs text-gray-600 dark:text-gray-400">
+                                {watermarkOpacity}% opacity
+                                <input
+                                  type="range"
+                                  min="10"
+                                  max="100"
+                                  step="5"
+                                  value={watermarkOpacity}
+                                  onChange={(event) => setWatermarkOpacity(parseInt(event.target.value))}
+                                  className="w-full"
+                                />
+                              </label>
+                            </div>
+                          </>
+                        )}
                       </div>
                       <button
                         onClick={() => downloadArtwork('png')}
