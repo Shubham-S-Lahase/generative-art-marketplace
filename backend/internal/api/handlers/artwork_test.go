@@ -222,7 +222,7 @@ func TestAddRasterWatermarkProducesPNG(t *testing.T) {
 		t.Fatalf("png.Encode() error = %v", err)
 	}
 
-	watermarked, err := addRasterWatermark(sourceBytes.Bytes(), "TEST", 35, "bottom-right")
+	watermarked, err := addRasterWatermark(sourceBytes.Bytes(), "Shubh's Art", 35, "bottom-right")
 	if err != nil {
 		t.Fatalf("addRasterWatermark() error = %v", err)
 	}
@@ -232,5 +232,33 @@ func TestAddRasterWatermarkProducesPNG(t *testing.T) {
 	}
 	if decoded.Bounds().Dx() != 320 || decoded.Bounds().Dy() != 240 {
 		t.Fatalf("watermarked dimensions = %dx%d, want 320x240", decoded.Bounds().Dx(), decoded.Bounds().Dy())
+	}
+	changedPixels := 0
+	for y := 0; y < 240; y++ {
+		for x := 0; x < 320; x++ {
+			got := color.NRGBAModel.Convert(decoded.At(x, y)).(color.NRGBA)
+			if got.A != 255 {
+				t.Fatalf("watermark made artwork pixel (%d,%d) transparent", x, y)
+			}
+			if got != source.NRGBAAt(x, y) {
+				changedPixels++
+			}
+		}
+	}
+	if changedPixels == 0 {
+		t.Fatal("watermark text did not change any artwork pixels")
+	}
+	for _, char := range []rune{'H', '\''} {
+		litPixels := 0
+		for _, row := range watermarkGlyphs[char] {
+			for _, pixel := range row {
+				if pixel == '1' {
+					litPixels++
+				}
+			}
+		}
+		if litPixels == 0 {
+			t.Errorf("watermark glyph %q is blank", char)
+		}
 	}
 }
