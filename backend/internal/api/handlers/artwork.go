@@ -1,12 +1,15 @@
 package handlers
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"reflect"
 	"regexp"
@@ -1294,6 +1297,156 @@ func (h *ArtworkHandler) BulkManageArtworks(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"affectedCount": result.MatchedCount})
+}
+
+func (h *ArtworkHandler) ExportSelectedArtworks(c *gin.Context) {
+	userID, exists := c.Get("userID")
+	ownerID, ok := userID.(primitive.ObjectID)
+	if !exists || !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
+		return
+	}
+	var req struct {
+		IDs []string `json:"ids" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	artworkIDs, err := parseBulkArtworkIDs(req.IDs)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	cursor, err := h.db.Artworks().Find(
+		c.Request.Context(),
+		bson.M{"_id": bson.M{"$in": artworkIDs}, "userId": ownerID},
+	)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch selected artworks"})
+		return
+	}
+	defer cursor.Close(c.Request.Context())
+
+	var artworks []models.Artwork
+	if err := cursor.All(c.Request.Context(), &artworks); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to decode selected artworks"})
+		return
+	}
+	if len(artworks) != len(artworkIDs) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "One or more artworks were not found or are not owned by you"})
+		return
+	}
+
+	var archive bytes.Buffer
+	zipWriter := zip.NewWriter(&archive)
+	manifest := gin.H{
+		"exportedAt": time.Now().UTC(),
+		"artworks":   make([]gin.H, 0, len(artworks)),
+	}
+	exported := manifest["artworks"].([]gin.H)
+	client := &http.Client{Timeout: 30 * time.Second}
+
+	for index, artwork := range artworks {
+		imageURL := artwork.ImageURL
+		if imageURL == "" {
+			imageURL = artwork.PreviewURL
+		}
+		baseName := safeExportFilename(artwork.Title)
+		if baseName == "" {
+			baseName = "artwork"
+		}
+		filename := fmt.Sprintf("%02d-%s", index+1, baseName)
+
+		entry := gin.H{
+			"id": artwork.ID.Hex(), "title": artwork.Title,
+			"description": artwork.Description, "tags": artwork.Tags,
+			"parameters": artwork.Parameters, "isPublic": artwork.IsPublic,
+			"isMature": artwork.IsMature, "category": artwork.Category,
+			"marketplace": artwork.Marketplace,
+		}
+		metadataJSON, err := json.MarshalIndent(entry, "", "  ")
+		if err == nil {
+			if writer, err := zipWriter.Create(filename + ".json"); err == nil {
+				_, _ = writer.Write(metadataJSON)
+			}
+		}
+
+		if imageURL == "" {
+			entry["image"] = gin.H{"exported": false, "reason": "No image URL"}
+		} else if response, err := client.Get(imageURL); err != nil {
+			entry["image"] = gin.H{"exported": false, "reason": "Image download failed"}
+		} else {
+			defer response.Body.Close()
+			if response.StatusCode < 200 || response.StatusCode >= 300 {
+				entry["image"] = gin.H{"exported": false, "reason": fmt.Sprintf("Image URL returned %d", response.StatusCode)}
+			} else {
+				extension := exportImageExtension(response.Header.Get("Content-Type"), imageURL)
+				writer, err := zipWriter.Create(filename + extension)
+				if err == nil {
+					written, copyErr := io.Copy(writer, response.Body)
+					entry["image"] = gin.H{
+						"exported": copyErr == nil && written > 0,
+						"filename": filename + extension,
+					}
+					if copyErr != nil || written == 0 {
+						entry["image"] = gin.H{"exported": false, "reason": "Image download was incomplete"}
+					}
+				} else {
+					entry["image"] = gin.H{"exported": false, "reason": "Could not create archive entry"}
+				}
+			}
+		}
+		exported = append(exported, entry)
+	}
+	manifest["artworks"] = exported
+	manifestJSON, err := json.MarshalIndent(manifest, "", "  ")
+	if err == nil {
+		if writer, err := zipWriter.Create("manifest.json"); err == nil {
+			_, _ = writer.Write(manifestJSON)
+		}
+	}
+	if err := zipWriter.Close(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create export archive"})
+		return
+	}
+
+	c.Header("Content-Disposition", `attachment; filename="artworks-export.zip"`)
+	c.Data(http.StatusOK, "application/zip", archive.Bytes())
+}
+
+func safeExportFilename(title string) string {
+	title = strings.ToLower(strings.TrimSpace(title))
+	title = regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(title, "-")
+	title = strings.Trim(title, "-")
+	if len(title) > 60 {
+		title = title[:60]
+		title = strings.Trim(title, "-")
+	}
+	return title
+}
+
+func exportImageExtension(contentType, imageURL string) string {
+	switch strings.ToLower(strings.TrimSpace(contentType)) {
+	case "image/png":
+		return ".png"
+	case "image/jpeg":
+		return ".jpg"
+	case "image/webp":
+		return ".webp"
+	case "image/gif":
+		return ".gif"
+	case "image/svg+xml":
+		return ".svg"
+	}
+	lowerURL := strings.ToLower(imageURL)
+	for _, extension := range []string{".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"} {
+		if strings.Contains(lowerURL, extension) {
+			return extension
+		}
+	}
+	return ".img"
 }
 
 func parseBulkArtworkIDs(ids []string) ([]primitive.ObjectID, error) {

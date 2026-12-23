@@ -119,6 +119,10 @@ const api = {
     const res = await client.post('/artworks/bulk', { ids, action, tag });
     return res.data;
   },
+  async exportArtworks(ids: string[]) {
+    const res = await client.post('/artworks/export/batch', { ids }, { responseType: 'blob' });
+    return res.data;
+  },
   async likeArtwork(id) {
     const res = await client.post(`/artworks/${id}/like`);
     return res.data;

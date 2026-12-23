@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { MapPin, Globe, Calendar, Edit, Save, X, Camera, AlertTriangle, BadgeCheck, Trash2 } from 'lucide-react';
+import { MapPin, Globe, Calendar, Edit, Save, X, Camera, AlertTriangle, BadgeCheck, Trash2, Download } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import ArtworkCard from './ArtworkCard';
 import api from '../services/api';
@@ -313,6 +313,28 @@ const Profile = () => {
 
   const applyBulkAction = async () => {
     if (selectedArtworkIds.size === 0) return;
+    if (bulkAction === 'export') {
+      setBulkLoading(true);
+      setBulkError('');
+      try {
+        const blob = await api.exportArtworks(Array.from(selectedArtworkIds));
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'artworks-export.zip';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        setSelectedArtworkIds(new Set());
+      } catch (error: unknown) {
+        const requestError = error as { response?: { data?: { error?: string } } };
+        setBulkError(requestError.response?.data?.error || 'Failed to export selected artworks.');
+      } finally {
+        setBulkLoading(false);
+      }
+      return;
+    }
     if (bulkAction === 'delete' && !window.confirm(`Permanently delete ${selectedArtworkIds.size} selected artworks? This cannot be undone.`)) {
       return;
     }
@@ -643,6 +665,7 @@ const Profile = () => {
                   <option value="clear_mature">Clear mature flag</option>
                   <option value="add_tag">Add tag</option>
                   <option value="remove_tag">Remove tag</option>
+                  <option value="export">Export ZIP</option>
                   <option value="delete">Delete</option>
                 </select>
                 {(bulkAction === 'add_tag' || bulkAction === 'remove_tag') && (
@@ -664,6 +687,7 @@ const Profile = () => {
                   }`}
                 >
                   {bulkAction === 'delete' && <Trash2 className="h-4 w-4" />}
+                  {bulkAction === 'export' && <Download className="h-4 w-4" />}
                   {bulkLoading ? 'Applying...' : 'Apply'}
                 </button>
               </div>

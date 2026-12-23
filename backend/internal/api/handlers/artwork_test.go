@@ -177,3 +177,31 @@ func TestDuplicateParameterSimilarity(t *testing.T) {
 		t.Fatalf("different parameter score = %d, want 0", score)
 	}
 }
+
+func TestSafeExportFilename(t *testing.T) {
+	tests := []struct {
+		title string
+		want  string
+	}{
+		{title: "  Sunset / Dreams!  ", want: "sunset-dreams"},
+		{title: "---", want: ""},
+		{title: "Nice Artwork 2026", want: "nice-artwork-2026"},
+	}
+	for _, testCase := range tests {
+		if got := safeExportFilename(testCase.title); got != testCase.want {
+			t.Errorf("safeExportFilename(%q) = %q, want %q", testCase.title, got, testCase.want)
+		}
+	}
+}
+
+func TestExportImageExtension(t *testing.T) {
+	if got := exportImageExtension("image/png", "https://example.com/file"); got != ".png" {
+		t.Errorf("PNG extension = %q, want .png", got)
+	}
+	if got := exportImageExtension("", "https://example.com/file.webp"); got != ".webp" {
+		t.Errorf("URL extension = %q, want .webp", got)
+	}
+	if got := exportImageExtension("application/octet-stream", "https://example.com/file"); got != ".img" {
+		t.Errorf("fallback extension = %q, want .img", got)
+	}
+}

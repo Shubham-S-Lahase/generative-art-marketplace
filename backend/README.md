@@ -97,6 +97,8 @@ Artwork creation checks the authenticated owner's parameters for exact hashes
 and reports very similar deterministic parameter sets before saving. This is
 non-blocking for intentionally similar or remixed artwork; exact duplicates can
 only be saved after the creator confirms the warning.
+Owners can export up to 100 selected profile artworks as a ZIP containing each
+image plus JSON metadata and a manifest.
 User reports can be reviewed, but account suspension is not currently supported.
 
 ## API Documentation
