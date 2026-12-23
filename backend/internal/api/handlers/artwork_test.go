@@ -214,7 +214,7 @@ func TestAddRasterWatermarkProducesPNG(t *testing.T) {
 	source := image.NewNRGBA(image.Rect(0, 0, 320, 240))
 	for y := 0; y < 240; y++ {
 		for x := 0; x < 320; x++ {
-			source.SetNRGBA(x, y, color.NRGBA{R: 20, G: 40, B: 80, A: 255})
+			source.SetNRGBA(x, y, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
 		}
 	}
 	var sourceBytes bytes.Buffer

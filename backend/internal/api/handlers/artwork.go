@@ -12,6 +12,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"image/gif"
 	"image/jpeg"
 	"image/png"
 	"io"
@@ -34,6 +35,7 @@ import (
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
+	"golang.org/x/image/webp"
 )
 
 type ArtworkHandler struct {
@@ -1419,12 +1421,16 @@ func (h *ArtworkHandler) ExportSelectedArtworks(c *gin.Context) {
 				} else {
 					exportBytes := imageBytes
 					if req.Watermark && req.WatermarkText != "" {
-						if watermarked, err := addRasterWatermark(imageBytes, req.WatermarkText, req.WatermarkOpacity, req.WatermarkPosition); err == nil {
-							exportBytes = watermarked
-							extension = ".png"
-						} else {
-							entry["watermark"] = gin.H{"applied": false, "reason": err.Error()}
+						watermarked, watermarkErr := addRasterWatermark(imageBytes, req.WatermarkText, req.WatermarkOpacity, req.WatermarkPosition)
+						if watermarkErr != nil {
+							entry["watermark"] = gin.H{"applied": false, "reason": watermarkErr.Error()}
+							entry["image"] = gin.H{"exported": false, "reason": "Watermark could not be applied"}
+							exported = append(exported, entry)
+							continue
 						}
+						exportBytes = watermarked
+						extension = ".png"
+						entry["watermark"] = gin.H{"applied": true}
 					}
 					writer, err := zipWriter.Create(filename + extension)
 					if err == nil {
@@ -1465,16 +1471,16 @@ func (h *ArtworkHandler) ExportSelectedArtworks(c *gin.Context) {
 
 func addRasterWatermark(data []byte, text string, opacity int, position string) ([]byte, error) {
 	var source image.Image
-	var err error
 	if decoded, pngErr := png.Decode(bytes.NewReader(data)); pngErr == nil {
 		source = decoded
 	} else if decoded, jpegErr := jpeg.Decode(bytes.NewReader(data)); jpegErr == nil {
 		source = decoded
+	} else if decoded, gifErr := gif.Decode(bytes.NewReader(data)); gifErr == nil {
+		source = decoded
+	} else if decoded, webpErr := webp.Decode(bytes.NewReader(data)); webpErr == nil {
+		source = decoded
 	} else {
-		err = fmt.Errorf("unsupported raster format")
-	}
-	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("unsupported raster format")
 	}
 
 	bounds := source.Bounds()
@@ -1508,6 +1514,17 @@ func addRasterWatermark(data []byte, text string, opacity int, position string) 
 	}
 
 	cursorX := x
+	shadowOffset := scale / 2
+	if shadowOffset < 1 {
+		shadowOffset = 1
+	}
+	shadowColor := color.NRGBA{A: alpha}
+	for _, char := range []rune(text) {
+		drawBitmapCharacter(output, cursorX+shadowOffset, y+shadowOffset, scale, char, shadowColor)
+		cursorX += charWidth
+	}
+
+	cursorX = x
 	for _, char := range []rune(text) {
 		drawBitmapCharacter(output, cursorX, y, scale, char, watermarkColor)
 		cursorX += charWidth
