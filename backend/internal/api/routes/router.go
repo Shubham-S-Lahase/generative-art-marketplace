@@ -141,6 +141,7 @@ func Register(r *gin.Engine, db *database.MongoDB, wsHub *websocket.Hub, userHub
 	admin.PATCH("/verifications/:userId", userHandler.ReviewVerificationRequest)
 
 	protected.POST("/presets", presetHandler.CreatePreset)
+	protected.PATCH("/presets/:id", presetHandler.UpdatePresetVisibility)
 	protected.DELETE("/presets/:id", presetHandler.DeletePreset)
 
 	// Sessions

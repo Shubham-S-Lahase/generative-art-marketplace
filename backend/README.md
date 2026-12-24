@@ -11,6 +11,7 @@ High-performance Go backend for the generative art marketplace.
 - **Middleware Stack** for auth, CORS, and logging
 - **Clean Architecture** with separation of concerns
 - **Mature-content tagging and opt-in filtering** across public artwork browsing
+- **Community generative templates** stored server-side and available to signed-in and anonymous creators
 
 ## Tech Stack
 
@@ -100,7 +101,9 @@ only be saved after the creator confirms the warning.
 Owners can export up to 100 selected profile artworks as a ZIP containing each
 image plus JSON metadata and a manifest.
 Exports can include a configurable text watermark in PNG/SVG creator exports or
-as a text layer on decodable PNG/JPEG files in batch ZIP exports.
+as a text layer on decodable PNG, JPEG, GIF, and WebP files in batch ZIP exports.
+The Art Creator lists community templates from the server and lets signed-in
+creators publish their own templates for other users to apply.
 User reports can be reviewed, but account suspension is not currently supported.
 
 ## API Documentation
@@ -167,6 +170,43 @@ Update artwork (authentication required, owner only).
 
 #### DELETE /api/v1/artworks/:id
 Delete artwork (authentication required, owner only).
+
+### Generative Template Endpoints
+
+#### GET /api/v1/presets
+List public community templates. Authenticated users also receive their private
+templates. Each template includes its parameters and publication status.
+
+#### POST /api/v1/presets
+Save a template (authentication required). Set `isPublic` to `true` to publish
+it to the community.
+
+```json
+{
+  "name": "Sunset Spiral",
+  "parameters": {
+    "colors": ["#ff6b6b", "#4ecdc4"],
+    "pattern": "spiral",
+    "complexity": 6
+  },
+  "isPublic": true
+}
+```
+
+Template names are limited to 60 characters. Only the creator can delete a
+saved template or change its visibility.
+
+#### PATCH /api/v1/presets/:id
+Publish or unpublish a template (authentication required, creator only).
+
+```json
+{
+  "isPublic": false
+}
+```
+
+#### DELETE /api/v1/presets/:id
+Delete a template (authentication required, creator only).
 
 ### User Endpoints
 

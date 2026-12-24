@@ -390,6 +390,10 @@ const api = {
     const res = await client.post('/presets', payload);
     return res.data;
   },
+  async updatePresetVisibility(id: string, isPublic: boolean) {
+    const res = await client.patch(`/presets/${id}`, { isPublic });
+    return res.data;
+  },
   async deletePreset(id) {
     const res = await client.delete(`/presets/${id}`);
     return res.data;

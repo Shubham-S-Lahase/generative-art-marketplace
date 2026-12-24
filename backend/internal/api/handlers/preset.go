@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -88,7 +89,8 @@ func (h *PresetHandler) ListPresets(c *gin.Context) {
 	out := make([]gin.H, 0, len(presets))
 	for _, p := range presets {
 		item := gin.H{
-			"id": p.ID.Hex(), "name": p.Name, "parameters": p.Parameters, "isPublic": p.IsPublic,
+			"id": p.ID.Hex(), "name": p.Name, "parameters": p.Parameters,
+			"isPublic": p.IsPublic, "createdAt": p.CreatedAt,
 		}
 		if !p.UserID.IsZero() {
 			item["userId"] = p.UserID.Hex()
@@ -115,9 +117,19 @@ func (h *PresetHandler) CreatePreset(c *gin.Context) {
 		return
 	}
 
+	name, err := normalizePresetName(req.Name)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := validatePresetParameters(req.Parameters); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
 	preset := models.Preset{
 		UserID:     userID.(primitive.ObjectID),
-		Name:       strings.TrimSpace(req.Name),
+		Name:       name,
 		Parameters: req.Parameters,
 		IsPublic:   req.IsPublic,
 		CreatedAt:  time.Now(),
@@ -129,8 +141,65 @@ func (h *PresetHandler) CreatePreset(c *gin.Context) {
 	}
 	preset.ID = result.InsertedID.(primitive.ObjectID)
 	c.JSON(http.StatusCreated, gin.H{
-		"id": preset.ID.Hex(), "name": preset.Name, "parameters": preset.Parameters, "isPublic": preset.IsPublic,
+		"id": preset.ID.Hex(), "name": preset.Name, "parameters": preset.Parameters,
+		"isPublic": preset.IsPublic, "userId": preset.UserID.Hex(), "createdAt": preset.CreatedAt,
 	})
+}
+
+func normalizePresetName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", fmt.Errorf("Preset name is required")
+	}
+	if len([]rune(name)) > 60 {
+		return "", fmt.Errorf("Preset name must be 60 characters or fewer")
+	}
+	return name, nil
+}
+
+func validatePresetParameters(parameters map[string]any) error {
+	if len(parameters) == 0 {
+		return fmt.Errorf("Preset parameters are required")
+	}
+	return nil
+}
+
+func (h *PresetHandler) UpdatePresetVisibility(c *gin.Context) {
+	userID, exists := c.Get("userID")
+	ownerID, ok := userID.(primitive.ObjectID)
+	if !exists || !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
+		return
+	}
+
+	id, err := primitive.ObjectIDFromHex(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid preset ID"})
+		return
+	}
+	var req struct {
+		IsPublic *bool `json:"isPublic" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	result, err := h.db.Presets().UpdateOne(
+		context.TODO(),
+		bson.M{"_id": id, "userId": ownerID},
+		bson.M{"$set": bson.M{"isPublic": *req.IsPublic}},
+	)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update template visibility"})
+		return
+	}
+	if result.MatchedCount == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Preset not found or not owned by you"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"id": id.Hex(), "isPublic": *req.IsPublic})
 }
 
 func (h *PresetHandler) DeletePreset(c *gin.Context) {

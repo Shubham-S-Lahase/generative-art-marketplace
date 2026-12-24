@@ -51,6 +51,9 @@ const ArtCreator = () => {
   const [sliderComplexity, setSliderComplexity] = useState(5);
   const [presets, setPresets] = useState([]);
   const [presetName, setPresetName] = useState('');
+  const [presetIsPublic, setPresetIsPublic] = useState(false);
+  const [presetSearch, setPresetSearch] = useState('');
+  const [presetLoadError, setPresetLoadError] = useState('');
   const [showPresetModal, setShowPresetModal] = useState(false);
   const [history, setHistory] = useState([{ ...parameters }]);
   const [historyIndex, setHistoryIndex] = useState(0);
@@ -137,31 +140,36 @@ const ArtCreator = () => {
 
   useEffect(() => {
     const loadPresets = async () => {
-      if (currentUser) {
+      let localPresets = [];
+      if (!currentUser) {
         try {
-          const server = await api.getPresets();
-          setPresets(
-            Array.isArray(server)
-              ? server.map((sp) => ({
-                  id: sp.id,
-                  name: sp.name,
-                  parameters: sp.parameters,
-                  isPublic: sp.isPublic,
-                  userId: sp.userId,
-                }))
-              : []
-          );
-        } catch (e) {
-          console.error('Failed to load server presets', e);
-          setPresets([]);
+          const saved = localStorage.getItem('artPresets');
+          const parsed = saved ? JSON.parse(saved) : [];
+          localPresets = Array.isArray(parsed) ? parsed : [];
+        } catch (error) {
+          console.error('Failed to load local presets', error);
         }
-        return;
       }
+
       try {
-        const saved = localStorage.getItem('artPresets');
-        setPresets(saved ? JSON.parse(saved) : []);
-      } catch {
-        setPresets([]);
+        const server = await api.getPresets();
+        setPresetLoadError('');
+        const serverPresets = Array.isArray(server)
+          ? server.map((sp) => ({
+              id: sp.id,
+              name: sp.name,
+              parameters: sp.parameters,
+              isPublic: sp.isPublic,
+              userId: sp.userId,
+              createdAt: sp.createdAt,
+            }))
+          : [];
+        const serverIds = new Set(serverPresets.map((preset) => preset.id));
+        setPresets([...serverPresets, ...localPresets.filter((preset) => !serverIds.has(preset.id))]);
+      } catch (error) {
+        console.error('Failed to load community templates', error);
+        setPresetLoadError('Community templates could not be loaded. Showing locally saved templates, if any.');
+        setPresets(localPresets);
       }
     };
     loadPresets();
@@ -856,20 +864,22 @@ const ArtCreator = () => {
 
     if (currentUser) {
       try {
-        const created = await api.createPreset({ name, parameters, isPublic: false });
+        const created = await api.createPreset({ name, parameters, isPublic: presetIsPublic });
         setPresets((prev) => [
           ...prev,
           {
             id: created.id,
             name: created.name,
             parameters: created.parameters,
-            isPublic: false,
+            isPublic: created.isPublic,
             userId: created.userId,
+            createdAt: created.createdAt,
           },
         ]);
         setPresetName('');
+        setPresetIsPublic(false);
         setShowPresetModal(false);
-        alert('Preset saved!');
+        alert(presetIsPublic ? 'Template published to the community!' : 'Preset saved!');
       } catch (error) {
         const msg = error?.response?.data?.error || error?.message || 'Failed to save preset';
         alert(msg);
@@ -897,9 +907,32 @@ const ArtCreator = () => {
     generateArt(animationFrame);
   };
 
+  const ownsPreset = (preset) => {
+    const currentUserId = String(currentUser?.id ?? currentUser?._id ?? '');
+    return !!currentUserId && !!preset.userId && String(preset.userId) === currentUserId;
+  };
+
+  const togglePresetVisibility = async (preset) => {
+    if (!ownsPreset(preset)) {
+      alert('Only the creator can change template visibility.');
+      return;
+    }
+
+    const isPublic = !preset.isPublic;
+    try {
+      await api.updatePresetVisibility(preset.id, isPublic);
+      setPresets((previous) =>
+        previous.map((item) => (item.id === preset.id ? { ...item, isPublic } : item))
+      );
+    } catch (error) {
+      const msg = error?.response?.data?.error || error?.message || 'Failed to update template visibility';
+      alert(msg);
+    }
+  };
+
   const deletePreset = async (preset) => {
-    if (preset.isPublic) {
-      alert('Built-in presets cannot be deleted.');
+    if (preset.isPublic && !ownsPreset(preset)) {
+      alert('Only the creator can delete a community template.');
       return;
     }
     if (!confirm(`Delete preset "${preset.name}"?`)) return;
@@ -1724,41 +1757,80 @@ const ArtCreator = () => {
               {/* Presets Section */}
               <div className="pt-4 border-t border-gray-200 dark:border-gray-700">
                 <div className="flex items-center justify-between mb-4">
-                  <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Presets</h4>
+                  <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Generative Templates</h4>
                   <button
-                    onClick={() => setShowPresetModal(true)}
+                    onClick={() => {
+                      setPresetName('');
+                      setPresetIsPublic(false);
+                      setShowPresetModal(true);
+                    }}
                     className="text-xs px-2 py-1 bg-indigo-600 text-white rounded hover:bg-indigo-700"
                   >
-                    Save Preset
+                    Save Template
                   </button>
                 </div>
-                {presets.length > 0 ? (
+                <input
+                  type="search"
+                  value={presetSearch}
+                  onChange={(event) => setPresetSearch(event.target.value)}
+                  placeholder="Search community templates"
+                  aria-label="Search generative templates"
+                  className="w-full mb-3 px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white"
+                />
+                {presetLoadError && (
+                  <p role="status" className="mb-3 text-xs text-amber-700 dark:text-amber-300">
+                    {presetLoadError}
+                  </p>
+                )}
+                {presets.some((preset) =>
+                  String(preset.name ?? '').toLowerCase().includes(presetSearch.trim().toLowerCase())
+                ) ? (
                   <div className="space-y-2">
-                    {presets.map((preset) => (
-                      <div
-                        key={preset.id}
-                        className="flex items-center justify-between p-2 bg-gray-50 dark:bg-gray-700 rounded-lg"
-                      >
-                        <button
-                          onClick={() => loadPreset(preset)}
-                          className="flex-1 text-left text-sm text-gray-700 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-indigo-400"
+                    {presets
+                      .filter((preset) =>
+                        String(preset.name ?? '').toLowerCase().includes(presetSearch.trim().toLowerCase())
+                      )
+                      .map((preset) => (
+                        <div
+                          key={preset.id}
+                          className="flex items-center justify-between p-2 bg-gray-50 dark:bg-gray-700 rounded-lg"
                         >
-                          {preset.name}
-                        </button>
-                        {!preset.isPublic && (
-                          <button
-                            type="button"
-                            onClick={() => deletePreset(preset)}
-                            className="text-xs text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300"
-                          >
-                            Delete
-                          </button>
-                        )}
-                      </div>
-                    ))}
+                          <div className="min-w-0 flex-1">
+                            <button
+                              onClick={() => loadPreset(preset)}
+                              className="block w-full truncate text-left text-sm text-gray-700 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-indigo-400"
+                            >
+                              {preset.name}
+                            </button>
+                            <span className="text-[10px] uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                              {preset.isPublic ? 'Community template' : currentUser ? 'Private preset' : 'Saved locally'}
+                            </span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2 pl-2">
+                            {ownsPreset(preset) && (
+                              <button
+                                type="button"
+                                onClick={() => togglePresetVisibility(preset)}
+                                className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+                              >
+                                {preset.isPublic ? 'Unpublish' : 'Publish'}
+                              </button>
+                            )}
+                            {(!preset.isPublic || ownsPreset(preset)) && (
+                              <button
+                                type="button"
+                                onClick={() => deletePreset(preset)}
+                                className="text-xs text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300"
+                              >
+                                Delete
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-gray-500 dark:text-gray-400">No presets saved</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">No templates match your search.</p>
                 )}
               </div>
             </div>
@@ -2013,11 +2085,12 @@ const ArtCreator = () => {
       {showPresetModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-white dark:bg-gray-800 rounded-lg p-6 max-w-md w-full mx-4">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Save Preset</h3>
+            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Save Template</h3>
             <input
               type="text"
               placeholder="Preset name"
               value={presetName}
+              maxLength={60}
               onChange={(e) => setPresetName(e.target.value)}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white mb-4"
               onKeyPress={(e) => {
@@ -2026,6 +2099,26 @@ const ArtCreator = () => {
                 }
               }}
             />
+            {currentUser ? (
+              <label className="flex items-start gap-2 mb-4 text-sm text-gray-700 dark:text-gray-300">
+                <input
+                  type="checkbox"
+                  checked={presetIsPublic}
+                  onChange={(event) => setPresetIsPublic(event.target.checked)}
+                  className="mt-1 rounded"
+                />
+                <span>
+                  Share with the community
+                  <span className="block text-xs text-gray-500 dark:text-gray-400">
+                    Other creators can find and use this template.
+                  </span>
+                </span>
+              </label>
+            ) : (
+              <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">
+                Sign in to publish templates. Saving now stores this template in this browser only.
+              </p>
+            )}
             <div className="flex space-x-2">
               <button
                 onClick={savePreset}
