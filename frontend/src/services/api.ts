@@ -176,18 +176,35 @@ const api = {
     const res = await client.delete(`/artworks/${artworkId}/comments/${commentId}/like`);
     return res.data;
   },
-  async getCheckoutQuote(id, license) {
+  async getCheckoutQuote(id, license, offerId?: string) {
     const res = await client.get(`/artworks/${id}/checkout-quote`, {
-      params: { license, includeMature: getMatureContentPreference() },
+      params: { license, offerId, includeMature: getMatureContentPreference() },
     });
     return res.data;
   },
-  async purchaseArtwork(id, license, idempotencyKey = null) {
-    const body: { license: string; idempotencyKey?: string } = { license };
+  async purchaseArtwork(id, license, idempotencyKey = null, offerId?: string) {
+    const body: { license: string; idempotencyKey?: string; offerId?: string } = { license };
     if (idempotencyKey) body.idempotencyKey = idempotencyKey;
+    if (offerId) body.offerId = offerId;
     const res = await client.post(`/artworks/${id}/purchase`, body, {
       params: { includeMature: getMatureContentPreference() },
     });
+    return res.data;
+  },
+  async createArtworkOffer(id: string, payload: { amount: number; license: string; message?: string }) {
+    const res = await client.post(`/artworks/${id}/offers`, payload);
+    return res.data;
+  },
+  async getMyOffers(direction: 'sent' | 'received') {
+    const res = await client.get('/me/offers', { params: { direction } });
+    return res.data;
+  },
+  async respondToOffer(id: string, payload: {
+    action: 'accept' | 'reject' | 'counter' | 'accept_counter' | 'withdraw';
+    counterAmount?: number;
+    counterMessage?: string;
+  }) {
+    const res = await client.patch(`/offers/${id}`, payload);
     return res.data;
   },
   async purchaseArtworks(

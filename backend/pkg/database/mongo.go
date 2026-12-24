@@ -66,6 +66,21 @@ func (db *MongoDB) ensureIndexes(ctx context.Context) {
 	if err != nil {
 		log.Printf("purchases idempotencyKey index: %v", err)
 	}
+	_, err = db.Purchases().Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys:    bson.M{"offerId": 1},
+		Options: options.Index().SetUnique(true).SetSparse(true),
+	})
+	if err != nil {
+		log.Printf("purchases offerId index: %v", err)
+	}
+	_, err = db.Offers().Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "buyerId", Value: 1}, {Key: "createdAt", Value: -1}}},
+		{Keys: bson.D{{Key: "sellerId", Value: 1}, {Key: "createdAt", Value: -1}}},
+		{Keys: bson.D{{Key: "artworkId", Value: 1}, {Key: "buyerId", Value: 1}, {Key: "status", Value: 1}}},
+	})
+	if err != nil {
+		log.Printf("offers indexes: %v", err)
+	}
 	_, err = db.RecentlyViewed().Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys:    bson.M{"userId": 1, "artworkId": 1},
 		Options: options.Index().SetUnique(true),
@@ -146,6 +161,7 @@ func (db *MongoDB) ConversationReads() *mongo.Collection {
 func (db *MongoDB) Notifications() *mongo.Collection { return db.Database.Collection("notifications") }
 func (db *MongoDB) Sessions() *mongo.Collection      { return db.Database.Collection("sessions") }
 func (db *MongoDB) Purchases() *mongo.Collection     { return db.Database.Collection("purchases") }
+func (db *MongoDB) Offers() *mongo.Collection        { return db.Database.Collection("offers") }
 func (db *MongoDB) ArtworkViews() *mongo.Collection  { return db.Database.Collection("artwork_views") }
 func (db *MongoDB) Presets() *mongo.Collection       { return db.Database.Collection("presets") }
 func (db *MongoDB) Reports() *mongo.Collection       { return db.Database.Collection("reports") }

@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -56,6 +57,7 @@ func (h *MarketplaceHandler) PurchaseArtwork(c *gin.Context) {
 	var req struct {
 		License        string `json:"license" binding:"required"`
 		IdempotencyKey string `json:"idempotencyKey"`
+		OfferID        string `json:"offerId"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -69,6 +71,12 @@ func (h *MarketplaceHandler) PurchaseArtwork(c *gin.Context) {
 			"buyerId":        userID,
 		}).Decode(&existing)
 		if err == nil {
+			if !existing.OfferID.IsZero() {
+				if err := h.markOfferPurchased(c.Request.Context(), existing.OfferID, userID); err != nil {
+					c.JSON(http.StatusInternalServerError, gin.H{"error": "Purchase exists but the accepted offer could not be updated"})
+					return
+				}
+			}
 			c.JSON(http.StatusOK, gin.H{
 				"message":    "Purchase already completed",
 				"amount":     existing.Amount,
@@ -97,10 +105,19 @@ func (h *MarketplaceHandler) PurchaseArtwork(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	var offerID primitive.ObjectID
+	if strings.TrimSpace(req.OfferID) != "" {
+		offerID, err = primitive.ObjectIDFromHex(strings.TrimSpace(req.OfferID))
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid offer ID"})
+			return
+		}
+	}
 
 	purchase, err := h.completePurchase(c.Request.Context(), completePurchaseInput{
 		ArtworkID:      artworkID,
 		BuyerID:        userID,
+		OfferID:        offerID,
 		License:        req.License,
 		Amount:         art.Marketplace.Price,
 		TransactionRef: "mock_" + uuid.New().String(),
@@ -250,11 +267,26 @@ func (h *MarketplaceHandler) GetCheckoutQuote(c *gin.Context) {
 		return
 	}
 
+	amount := art.Marketplace.Price
+	if rawOfferID := strings.TrimSpace(c.Query("offerId")); rawOfferID != "" {
+		offerID, err := primitive.ObjectIDFromHex(rawOfferID)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid offer ID"})
+			return
+		}
+		offer, err := h.acceptedOffer(c.Request.Context(), offerID, artworkID, userID, license)
+		if err != nil || !sameUserIDs(offer.SellerID, art.UserID) || !art.IsPublic {
+			c.JSON(http.StatusConflict, gin.H{"error": "Accepted offer is unavailable"})
+			return
+		}
+		amount = offer.AcceptedAmount
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"artworkId": art.ID,
 		"title":     art.Title,
 		"license":   marketlic.NormalizeLicense(license),
-		"amount":    art.Marketplace.Price,
+		"amount":    amount,
 		"forSale":   art.Marketplace.ForSale,
 	})
 }
@@ -429,6 +461,7 @@ func batchLineIdempotencyKey(key string, artworkID primitive.ObjectID) string {
 type completePurchaseInput struct {
 	ArtworkID      primitive.ObjectID
 	BuyerID        primitive.ObjectID
+	OfferID        primitive.ObjectID
 	License        string
 	Amount         float64
 	TransactionRef string
@@ -467,6 +500,16 @@ func (h *MarketplaceHandler) completePurchase(ctx context.Context, in completePu
 	}
 
 	amount := in.Amount
+	if !in.OfferID.IsZero() {
+		offer, err := h.acceptedOffer(ctx, in.OfferID, in.ArtworkID, in.BuyerID, license)
+		if err != nil {
+			return nil, err
+		}
+		if !sameUserIDs(offer.SellerID, art.UserID) || !art.IsPublic {
+			return nil, fmt.Errorf("accepted offer is unavailable")
+		}
+		amount = offer.AcceptedAmount
+	}
 	if amount <= 0 {
 		amount = art.Marketplace.Price
 	}
@@ -474,6 +517,7 @@ func (h *MarketplaceHandler) completePurchase(ctx context.Context, in completePu
 	purchase := models.Purchase{
 		ArtworkID:      in.ArtworkID,
 		BuyerID:        in.BuyerID,
+		OfferID:        in.OfferID,
 		License:        license,
 		Amount:         amount,
 		TransactionRef: in.TransactionRef,
@@ -494,6 +538,11 @@ func (h *MarketplaceHandler) completePurchase(ctx context.Context, in completePu
 		return nil, fmt.Errorf("failed to record purchase")
 	}
 	purchase.ID = res.InsertedID.(primitive.ObjectID)
+	if !in.OfferID.IsZero() {
+		if err := h.markOfferPurchased(ctx, in.OfferID, in.BuyerID); err != nil {
+			log.Printf("purchase %s recorded but offer %s could not be marked completed: %v", purchase.ID.Hex(), in.OfferID.Hex(), err)
+		}
+	}
 
 	artUpdate := bson.M{
 		"$inc": bson.M{"marketplace.sales": 1},
@@ -511,6 +560,20 @@ func (h *MarketplaceHandler) completePurchase(ctx context.Context, in completePu
 	}
 
 	return &purchase, nil
+}
+
+func (h *MarketplaceHandler) markOfferPurchased(ctx context.Context, offerID, buyerID primitive.ObjectID) error {
+	result, err := h.db.Offers().UpdateOne(ctx, bson.M{
+		"_id": offerID, "buyerId": buyerID,
+		"status": bson.M{"$in": []string{offerStatusAccepted, offerStatusCompleted}},
+	}, bson.M{"$set": bson.M{"status": offerStatusCompleted, "updatedAt": time.Now()}})
+	if err != nil {
+		return err
+	}
+	if result.MatchedCount == 0 {
+		return fmt.Errorf("accepted offer not found")
+	}
+	return nil
 }
 
 func (h *MarketplaceHandler) validatePurchaseEligibility(art models.Artwork, buyerID primitive.ObjectID, license string) error {

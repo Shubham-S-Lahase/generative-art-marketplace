@@ -15,6 +15,7 @@ const Marketplace = () => {
   const [artworks, setArtworks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedArtwork, setSelectedArtwork] = useState(null);
+  const [offerDraft, setOfferDraft] = useState(null);
   const [checkout, setCheckout] = useState(null);
   const [cartItems, setCartItems] = useState([]);
   const [ownedArtworkIds, setOwnedArtworkIds] = useState<Set<string>>(new Set());
@@ -151,7 +152,7 @@ const Marketplace = () => {
     setCartItems((previous) => previous.filter((item) => String(item.artwork.id) !== String(artworkId)));
   };
 
-  const LicenseModal = ({ artwork, onClose }) => (
+  const LicenseModal = ({ artwork, onClose, onMakeOffer }) => (
     <div className="fixed inset-0 z-50 overflow-y-auto">
       <div className="flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
         <div className="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" onClick={onClose} />
@@ -190,13 +191,22 @@ const Marketplace = () => {
                       {license === 'standard' && 'Standard usage rights'}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => addToCart(artwork, license)}
-                    className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700"
-                  >
-                    Add to cart · ${artwork.marketplace?.price || 0}
-                  </button>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onMakeOffer(artwork, license)}
+                      className="rounded-lg border border-indigo-600 px-3 py-2 text-sm text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-gray-700"
+                    >
+                      Make offer
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addToCart(artwork, license)}
+                      className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700"
+                    >
+                      Add to cart · ${artwork.marketplace?.price || 0}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -459,7 +469,22 @@ const Marketplace = () => {
         <ArtworkLightbox artwork={lightboxArtwork} onClose={() => setLightboxArtwork(null)} />
 
         {selectedArtwork && (
-          <LicenseModal artwork={selectedArtwork} onClose={() => setSelectedArtwork(null)} />
+          <LicenseModal
+            artwork={selectedArtwork}
+            onClose={() => setSelectedArtwork(null)}
+            onMakeOffer={(artwork, license) => {
+              setSelectedArtwork(null);
+              setOfferDraft({ artwork, license });
+            }}
+          />
+        )}
+
+        {offerDraft && (
+          <OfferFormModal
+            draft={offerDraft}
+            onClose={() => setOfferDraft(null)}
+            onSubmitted={() => window.alert('Offer submitted. You can track it from Offers.')}
+          />
         )}
 
         {checkout && (
@@ -487,6 +512,109 @@ const Marketplace = () => {
             }}
           />
         )}
+      </div>
+    </div>
+  );
+};
+
+const OfferFormModal = ({ draft, onClose, onSubmitted }) => {
+  const [amount, setAmount] = useState('');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const askingPrice = Number(draft.artwork.marketplace?.price || 0);
+
+  useEffect(() => {
+    setAmount(String(Math.max(0.01, Math.floor(askingPrice * 0.9 * 100) / 100)));
+  }, [askingPrice]);
+
+  const submitOffer = async (event) => {
+    event.preventDefault();
+    const offerAmount = Number(amount);
+    if (!Number.isFinite(offerAmount) || offerAmount <= 0 || offerAmount >= askingPrice) {
+      setError('Offer must be greater than zero and lower than the asking price.');
+      return;
+    }
+
+    setSubmitting(true);
+    setError('');
+    try {
+      await api.createArtworkOffer(draft.artwork.id, {
+        amount: offerAmount,
+        license: draft.license,
+        message,
+      });
+      onSubmitted();
+      onClose();
+    } catch (requestError) {
+      const requestErrorMessage = requestError?.response?.data?.error;
+      setError(requestErrorMessage || 'Could not submit your offer. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[55] overflow-y-auto">
+      <div className="flex min-h-screen items-center justify-center p-4">
+        <button
+          type="button"
+          className="fixed inset-0 bg-black/60"
+          onClick={onClose}
+          disabled={submitting}
+          aria-label="Close offer form"
+        />
+        <form
+          onSubmit={submitOffer}
+          className="relative w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-2xl dark:bg-gray-800"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="offer-form-title"
+        >
+          <h2 id="offer-form-title" className="text-xl font-semibold text-gray-900 dark:text-white">
+            Make an offer
+          </h2>
+          <p className="text-sm text-gray-600 dark:text-gray-300">
+            {draft.artwork.title || 'Artwork'} · {draft.license} license · Asking $
+            {askingPrice.toFixed(2)}
+          </p>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
+            Your offer
+            <input
+              type="number"
+              min="0.01"
+              max={askingPrice}
+              step="0.01"
+              required
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+            />
+          </label>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
+            Message (optional)
+            <textarea
+              maxLength={500}
+              rows={3}
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+            />
+          </label>
+          {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+          <div className="flex justify-end gap-3">
+            <button type="button" onClick={onClose} disabled={submitting} className="rounded-lg px-4 py-2 text-sm text-gray-600 dark:text-gray-300 disabled:opacity-50">
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {submitting ? 'Submitting…' : 'Submit offer'}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );

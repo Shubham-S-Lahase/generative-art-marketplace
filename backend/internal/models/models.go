@@ -335,9 +335,27 @@ type Purchase struct {
 	ID             primitive.ObjectID `bson:"_id,omitempty" json:"id"`
 	ArtworkID      primitive.ObjectID `bson:"artworkId" json:"artworkId"`
 	BuyerID        primitive.ObjectID `bson:"buyerId" json:"buyerId"`
+	OfferID        primitive.ObjectID `bson:"offerId,omitempty" json:"offerId,omitempty"`
 	License        string             `bson:"license" json:"license"`
 	Amount         float64            `bson:"amount" json:"amount"`
 	TransactionRef string             `bson:"transactionRef,omitempty" json:"transactionRef,omitempty"`
 	IdempotencyKey string             `bson:"idempotencyKey,omitempty" json:"idempotencyKey,omitempty"`
 	CreatedAt      time.Time          `bson:"createdAt" json:"createdAt"`
+}
+
+type Offer struct {
+	ID             primitive.ObjectID `bson:"_id,omitempty" json:"id"`
+	ArtworkID      primitive.ObjectID `bson:"artworkId" json:"artworkId"`
+	BuyerID        primitive.ObjectID `bson:"buyerId" json:"buyerId"`
+	SellerID       primitive.ObjectID `bson:"sellerId" json:"sellerId"`
+	Amount         float64            `bson:"amount" json:"amount"`
+	License        string             `bson:"license" json:"license"`
+	Message        string             `bson:"message,omitempty" json:"message,omitempty"`
+	CounterAmount  float64            `bson:"counterAmount,omitempty" json:"counterAmount,omitempty"`
+	CounterMessage string             `bson:"counterMessage,omitempty" json:"counterMessage,omitempty"`
+	AcceptedAmount float64            `bson:"acceptedAmount,omitempty" json:"acceptedAmount,omitempty"`
+	Status         string             `bson:"status" json:"status"`
+	ExpiresAt      time.Time          `bson:"expiresAt" json:"expiresAt"`
+	CreatedAt      time.Time          `bson:"createdAt" json:"createdAt"`
+	UpdatedAt      time.Time          `bson:"updatedAt" json:"updatedAt"`
 }

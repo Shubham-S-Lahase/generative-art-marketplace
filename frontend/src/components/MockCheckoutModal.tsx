@@ -35,6 +35,7 @@ type CheckoutItem = {
 type MockCheckoutModalProps = {
   artwork?: CheckoutArtwork;
   license?: string;
+  offerId?: string;
   items?: CheckoutItem[];
   onClose: () => void;
   onSuccess: () => void;
@@ -44,6 +45,7 @@ type MockCheckoutModalProps = {
 const MockCheckoutModal = ({
   artwork,
   license,
+  offerId,
   items,
   onClose,
   onSuccess,
@@ -143,7 +145,7 @@ const MockCheckoutModal = ({
         }
       } else {
         const item = checkoutItems[0];
-        const quote = await api.getCheckoutQuote(item.artwork.id, item.license);
+        const quote = await api.getCheckoutQuote(item.artwork.id, item.license, offerId);
         const serverAmount = quote.amount ?? quote.price;
         if (!quote.forSale) {
           setError('This artwork is no longer for sale.');
@@ -169,7 +171,7 @@ const MockCheckoutModal = ({
         );
       } else {
         const item = checkoutItems[0];
-        await api.purchaseArtwork(item.artwork.id, item.license, idempotencyKey.current);
+        await api.purchaseArtwork(item.artwork.id, item.license, idempotencyKey.current, offerId);
       }
       onSuccess();
       onClose();
@@ -180,7 +182,11 @@ const MockCheckoutModal = ({
           status?: number;
         };
       };
-      if (axiosErr.response?.status === 409 && !items) {
+      if (
+        axiosErr.response?.status === 409
+        && axiosErr.response.data?.error === 'Purchase already recorded'
+        && !items
+      ) {
         onSuccess();
         onClose();
         return;

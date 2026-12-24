@@ -25,6 +25,7 @@ func Register(r *gin.Engine, db *database.MongoDB, wsHub *websocket.Hub, userHub
 	miscHandler := handlers.NewMiscHandler(db)
 	discoveryHandler := handlers.NewDiscoveryHandler(db)
 	messageHandler := handlers.NewMessageHandler(db)
+	offerHandler := handlers.NewOfferHandler(db)
 	realtimeHandler := handlers.NewRealtimeHandler(cfg, userHub)
 	handlers.SetRealtimeUserHub(userHub)
 
@@ -97,6 +98,9 @@ func Register(r *gin.Engine, db *database.MongoDB, wsHub *websocket.Hub, userHub
 	protected.DELETE("/artworks/:id/bookmark", artworkHandler.UnbookmarkArtwork)
 	protected.GET("/artworks/:id/checkout-quote", marketplaceHandler.GetCheckoutQuote)
 	protected.POST("/artworks/:id/purchase", marketplaceHandler.PurchaseArtwork)
+	protected.POST("/artworks/:id/offers", offerHandler.CreateOffer)
+	protected.GET("/me/offers", offerHandler.ListMyOffers)
+	protected.PATCH("/offers/:id", offerHandler.RespondToOffer)
 	protected.POST("/purchases/batch", marketplaceHandler.PurchaseArtworks)
 	protected.GET("/artworks/:id/download", marketplaceHandler.DownloadArtwork)
 	protected.GET("/me/purchases", marketplaceHandler.GetMyPurchases)

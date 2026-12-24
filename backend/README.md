@@ -229,6 +229,37 @@ recorded purchases; retry with the same idempotency key to resume safely.
 
 Checkout is simulated in development and does not charge a payment method.
 
+### Artwork Offers
+
+#### POST /api/v1/artworks/:id/offers
+Submit an offer on a public artwork listing (authentication required). The offer
+must be below the asking price and use a license offered by the seller. Offers
+expire after seven days.
+
+```json
+{
+  "amount": 75,
+  "license": "commercial",
+  "message": "I would like to license this for a client project."
+}
+```
+
+#### GET /api/v1/me/offers?direction=sent|received
+List the authenticated user's sent or received offers.
+
+#### PATCH /api/v1/offers/:id
+Respond to an offer (authentication required). Sellers may `accept`, `reject`,
+or `counter` a pending offer. Buyers may `accept_counter` or `withdraw` an
+active offer. A counter request includes `counterAmount` and an optional
+`counterMessage`.
+
+After an offer is accepted, the buyer can use its `offerId` with
+`GET /api/v1/artworks/:id/checkout-quote` and
+`POST /api/v1/artworks/:id/purchase`. The server verifies the buyer, artwork,
+license, offer status, and expiry, then records the agreed amount rather than a
+client-supplied price. An accepted offer can be purchased only once. Checkout
+remains simulated and does not charge a payment method.
+
 ### User Endpoints
 
 #### GET /api/v1/users/:username

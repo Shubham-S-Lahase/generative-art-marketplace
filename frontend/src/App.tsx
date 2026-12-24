@@ -5,6 +5,7 @@ import Gallery from './components/Gallery';
 import Dashboard from './components/Dashboard';
 import LiveSessions from './components/LiveSessions';
 import Marketplace from './components/Marketplace';
+import Offers from './components/Offers';
 import PurchaseHistory from './components/PurchaseHistory';
 import MyLicenses from './components/MyLicenses';
 import Profile from './components/Profile';
@@ -35,6 +36,7 @@ const App = () => {
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/sessions" element={<LiveSessions />} />
               <Route path="/marketplace" element={<Marketplace />} />
+              <Route path="/offers" element={<Offers />} />
               <Route path="/messages" element={<DirectMessages />} />
               <Route path="/purchases" element={<PurchaseHistory />} />
               <Route path="/licenses" element={<MyLicenses />} />
@@ -106,6 +108,9 @@ const Header = () => {
             <>
               <Link to="/purchases" className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">
                 Purchases
+              </Link>
+              <Link to="/offers" className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">
+                Offers
               </Link>
               <Link to="/licenses" className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">
                 Licenses
