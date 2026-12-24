@@ -190,6 +190,15 @@ const api = {
     });
     return res.data;
   },
+  async purchaseArtworks(
+    items: Array<{ artworkId: string; license: string }>,
+    idempotencyKey: string
+  ) {
+    const res = await client.post('/purchases/batch', { items, idempotencyKey }, {
+      params: { includeMature: getMatureContentPreference() },
+    });
+    return res.data;
+  },
   async getMyPurchases() {
     const res = await client.get('/me/purchases', {
       params: { includeMature: getMatureContentPreference() },

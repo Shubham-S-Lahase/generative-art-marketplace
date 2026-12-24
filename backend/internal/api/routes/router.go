@@ -97,6 +97,7 @@ func Register(r *gin.Engine, db *database.MongoDB, wsHub *websocket.Hub, userHub
 	protected.DELETE("/artworks/:id/bookmark", artworkHandler.UnbookmarkArtwork)
 	protected.GET("/artworks/:id/checkout-quote", marketplaceHandler.GetCheckoutQuote)
 	protected.POST("/artworks/:id/purchase", marketplaceHandler.PurchaseArtwork)
+	protected.POST("/purchases/batch", marketplaceHandler.PurchaseArtworks)
 	protected.GET("/artworks/:id/download", marketplaceHandler.DownloadArtwork)
 	protected.GET("/me/purchases", marketplaceHandler.GetMyPurchases)
 	protected.GET("/me/sales", marketplaceHandler.GetMySales)

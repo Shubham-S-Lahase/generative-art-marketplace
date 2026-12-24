@@ -24,6 +24,20 @@ type MarketplaceHandler struct {
 	db *database.MongoDB
 }
 
+const maxBatchPurchaseItems = 50
+
+type batchPurchaseRequestItem struct {
+	ArtworkID string `json:"artworkId"`
+	License   string `json:"license"`
+}
+
+type batchPurchaseLine struct {
+	ArtworkID primitive.ObjectID
+	License   string
+	Artwork   models.Artwork
+	Existing  *models.Purchase
+}
+
 func NewMarketplaceHandler(db *database.MongoDB, _ *config.Config) *MarketplaceHandler {
 	return &MarketplaceHandler{db: db}
 }
@@ -106,6 +120,103 @@ func (h *MarketplaceHandler) PurchaseArtwork(c *gin.Context) {
 		"amount":   purchase.Amount,
 		"purchase": purchase,
 		"mode":     "mock",
+	})
+}
+
+func (h *MarketplaceHandler) PurchaseArtworks(c *gin.Context) {
+	buyerID, ok := h.requireUser(c)
+	if !ok {
+		return
+	}
+
+	var req struct {
+		Items          []batchPurchaseRequestItem `json:"items" binding:"required"`
+		IdempotencyKey string                     `json:"idempotencyKey" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	idempotencyKey := strings.TrimSpace(req.IdempotencyKey)
+	if idempotencyKey == "" || len(idempotencyKey) > 100 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Idempotency key must be between 1 and 100 characters"})
+		return
+	}
+
+	lines, err := parseBatchPurchaseItems(req.Items)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	for i := range lines {
+		lineKey := batchLineIdempotencyKey(idempotencyKey, lines[i].ArtworkID)
+		var existing models.Purchase
+		err := h.db.Purchases().FindOne(c.Request.Context(), bson.M{
+			"idempotencyKey": lineKey,
+			"buyerId":        buyerID,
+		}).Decode(&existing)
+		if err == nil {
+			if existing.ArtworkID != lines[i].ArtworkID || existing.License != lines[i].License {
+				c.JSON(http.StatusConflict, gin.H{"error": "Checkout key was already used for a different purchase"})
+				return
+			}
+			lines[i].Existing = &existing
+			continue
+		}
+		if err != mongo.ErrNoDocuments {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+			return
+		}
+
+		artwork, err := h.loadArtwork(lines[i].ArtworkID)
+		if err != nil {
+			h.artworkError(c, err)
+			return
+		}
+		if !viewerCanAccessMatureArtwork(c, artwork) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Artwork not found"})
+			return
+		}
+		if err := h.validatePurchaseEligibility(artwork, buyerID, lines[i].License); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("%s: %s", artwork.Title, err.Error())})
+			return
+		}
+		lines[i].Artwork = artwork
+	}
+
+	purchases := make([]models.Purchase, 0, len(lines))
+	total := 0.0
+	for _, line := range lines {
+		purchase := line.Existing
+		if purchase == nil {
+			var err error
+			purchase, err = h.completePurchase(c.Request.Context(), completePurchaseInput{
+				ArtworkID:      line.ArtworkID,
+				BuyerID:        buyerID,
+				License:        line.License,
+				Amount:         line.Artwork.Marketplace.Price,
+				TransactionRef: "mock_" + uuid.New().String(),
+				IdempotencyKey: batchLineIdempotencyKey(idempotencyKey, line.ArtworkID),
+			})
+			if err != nil {
+				c.JSON(http.StatusConflict, gin.H{
+					"error":          fmt.Sprintf("Checkout stopped after %d of %d items: %s", len(purchases), len(lines), err.Error()),
+					"completedCount": len(purchases),
+					"purchases":      purchases,
+				})
+				return
+			}
+		}
+		purchases = append(purchases, *purchase)
+		total += purchase.Amount
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message":   "Cart purchase recorded",
+		"amount":    total,
+		"purchases": purchases,
+		"mode":      "mock",
 	})
 }
 
@@ -283,6 +394,36 @@ func (h *MarketplaceHandler) DownloadArtwork(c *gin.Context) {
 		"license":      license,
 		"licenseTerms": marketlic.TermsFor(license),
 	})
+}
+
+func parseBatchPurchaseItems(items []batchPurchaseRequestItem) ([]batchPurchaseLine, error) {
+	if len(items) == 0 || len(items) > maxBatchPurchaseItems {
+		return nil, fmt.Errorf("select between 1 and %d artworks", maxBatchPurchaseItems)
+	}
+
+	lines := make([]batchPurchaseLine, 0, len(items))
+	seen := make(map[primitive.ObjectID]struct{}, len(items))
+	for _, item := range items {
+		artworkID, err := primitive.ObjectIDFromHex(strings.TrimSpace(item.ArtworkID))
+		if err != nil {
+			return nil, fmt.Errorf("invalid artwork ID")
+		}
+		if _, exists := seen[artworkID]; exists {
+			return nil, fmt.Errorf("an artwork can only appear once in a checkout")
+		}
+		seen[artworkID] = struct{}{}
+
+		license := marketlic.NormalizeLicense(item.License)
+		if !marketlic.IsValidLicense(license) {
+			return nil, fmt.Errorf("invalid license type")
+		}
+		lines = append(lines, batchPurchaseLine{ArtworkID: artworkID, License: license})
+	}
+	return lines, nil
+}
+
+func batchLineIdempotencyKey(key string, artworkID primitive.ObjectID) string {
+	return key + ":" + artworkID.Hex()
 }
 
 type completePurchaseInput struct {

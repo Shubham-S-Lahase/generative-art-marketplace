@@ -16,6 +16,7 @@ const Marketplace = () => {
   const [loading, setLoading] = useState(true);
   const [selectedArtwork, setSelectedArtwork] = useState(null);
   const [checkout, setCheckout] = useState(null);
+  const [cartItems, setCartItems] = useState([]);
   const [ownedArtworkIds, setOwnedArtworkIds] = useState<Set<string>>(new Set());
   const [filters, setFilters] = useState({
     priceRange: 'all',
@@ -122,13 +123,32 @@ const Marketplace = () => {
     }
   };
 
-  const openCheckout = (artwork, license) => {
+  const addToCart = (artwork, license) => {
     if (isSameUser(artwork.userId, currentUser)) {
       alert('You cannot purchase your own artwork.');
       return;
     }
+    const artworkAlreadyInCart = cartItems.some(
+      (item) => String(item.artwork.id) === String(artwork.id)
+    );
+    if (!artworkAlreadyInCart && cartItems.length >= 50) {
+      alert('Your cart can contain up to 50 artworks.');
+      return;
+    }
+    setCartItems((previous) => {
+      const existing = previous.find((item) => String(item.artwork.id) === String(artwork.id));
+      if (existing) {
+        return previous.map((item) =>
+          String(item.artwork.id) === String(artwork.id) ? { ...item, license } : item
+        );
+      }
+      return [...previous, { artwork, license }];
+    });
     setSelectedArtwork(null);
-    setCheckout({ artwork, license });
+  };
+
+  const removeFromCart = (artworkId) => {
+    setCartItems((previous) => previous.filter((item) => String(item.artwork.id) !== String(artworkId)));
   };
 
   const LicenseModal = ({ artwork, onClose }) => (
@@ -172,10 +192,10 @@ const Marketplace = () => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => openCheckout(artwork, license)}
+                    onClick={() => addToCart(artwork, license)}
                     className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700"
                   >
-                    ${artwork.marketplace?.price || 0}
+                    Add to cart · ${artwork.marketplace?.price || 0}
                   </button>
                 </div>
               ))}
@@ -210,6 +230,68 @@ const Marketplace = () => {
             </span>
           </p>
         </div>
+
+        {cartItems.length > 0 && (
+          <section className="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6 mb-8">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+                Shopping cart ({cartItems.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setCartItems([])}
+                className="text-sm text-gray-600 dark:text-gray-300 hover:underline"
+              >
+                Clear cart
+              </button>
+            </div>
+            <ul className="divide-y divide-gray-200 dark:divide-gray-700">
+              {cartItems.map((item) => (
+                <li
+                  key={item.artwork.id}
+                  className="flex items-center justify-between gap-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-gray-900 dark:text-white">
+                      {item.artwork.title || 'Artwork'}
+                    </p>
+                    <p className="text-sm text-gray-500 dark:text-gray-400 capitalize">
+                      {item.license} license
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <span className="font-semibold text-gray-900 dark:text-white">
+                      ${Number(item.artwork.marketplace?.price || 0).toFixed(2)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeFromCart(item.artwork.id)}
+                      className="text-sm text-red-600 dark:text-red-400 hover:underline"
+                      aria-label={`Remove ${item.artwork.title || 'artwork'} from cart`}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 dark:border-gray-700 pt-4">
+              <p className="text-lg font-bold text-gray-900 dark:text-white">
+                Estimated total: $
+                {cartItems
+                  .reduce((sum, item) => sum + Number(item.artwork.marketplace?.price || 0), 0)
+                  .toFixed(2)}
+              </p>
+              <button
+                type="button"
+                onClick={() => setCheckout(cartItems)}
+                className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+              >
+                Checkout cart
+              </button>
+            </div>
+          </section>
+        )}
 
         <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6 mb-8 overflow-hidden">
           <div className="flex items-center gap-2 mb-4">
@@ -352,7 +434,7 @@ const Marketplace = () => {
                     className="flex items-center space-x-1 bg-indigo-600 text-white px-3 py-1 rounded-lg hover:bg-indigo-700 disabled:bg-gray-400"
                   >
                       <ShoppingCart className="h-4 w-4" />
-                      <span>Buy</span>
+                      <span>Add to cart</span>
                     </button>
                   )}
                 </div>
@@ -382,11 +464,24 @@ const Marketplace = () => {
 
         {checkout && (
           <MockCheckoutModal
-            artwork={checkout.artwork}
-            license={checkout.license}
+            items={checkout}
             onClose={() => setCheckout(null)}
             onSuccess={() => {
-              alert('Purchase successful! View your license under My Licenses.');
+              setCartItems([]);
+              alert('Cart purchase successful! View your licenses under My Licenses.');
+              loadOwnedArtworks();
+              loadMarketplaceArtworks(1, false);
+            }}
+            onPartial={(purchases) => {
+              const completedIds = new Set(
+                purchases.map((purchase) => String(purchase.artworkId || '')).filter(Boolean)
+              );
+              setCartItems((previous) =>
+                previous.filter((item) => !completedIds.has(String(item.artwork.id)))
+              );
+              alert(
+                `${completedIds.size} cart item(s) completed before checkout stopped. Remaining items are still in your cart.`
+              );
               loadOwnedArtworks();
               loadMarketplaceArtworks(1, false);
             }}

@@ -208,6 +208,27 @@ Publish or unpublish a template (authentication required, creator only).
 #### DELETE /api/v1/presets/:id
 Delete a template (authentication required, creator only).
 
+### Checkout Endpoints
+
+#### POST /api/v1/purchases/batch
+Record one simulated checkout for 1–50 unique artworks (authentication
+required). The server validates each artwork and license, recalculates prices,
+and uses the idempotency key to make retries safe. If a race or database error
+stops checkout partway through, the response reports the completed count and
+recorded purchases; retry with the same idempotency key to resume safely.
+
+```json
+{
+  "idempotencyKey": "checkout-uuid",
+  "items": [
+    { "artworkId": "65a000000000000000000001", "license": "standard" },
+    { "artworkId": "65a000000000000000000002", "license": "commercial" }
+  ]
+}
+```
+
+Checkout is simulated in development and does not charge a payment method.
+
 ### User Endpoints
 
 #### GET /api/v1/users/:username

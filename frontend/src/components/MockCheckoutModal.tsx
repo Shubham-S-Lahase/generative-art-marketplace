@@ -27,18 +27,33 @@ type CheckoutArtwork = {
   marketplace?: { price?: number };
 };
 
-type MockCheckoutModalProps = {
+type CheckoutItem = {
   artwork: CheckoutArtwork;
   license: string;
-  onClose: () => void;
-  onSuccess: () => void;
 };
 
-const MockCheckoutModal = ({ artwork, license, onClose, onSuccess }: MockCheckoutModalProps) => {
+type MockCheckoutModalProps = {
+  artwork?: CheckoutArtwork;
+  license?: string;
+  items?: CheckoutItem[];
+  onClose: () => void;
+  onSuccess: () => void;
+  onPartial?: (purchases: Array<{ artworkId?: string }>) => void;
+};
+
+const MockCheckoutModal = ({
+  artwork,
+  license,
+  items,
+  onClose,
+  onSuccess,
+  onPartial,
+}: MockCheckoutModalProps) => {
   const openedAt = useRef(Date.now());
   const idempotencyKey = useRef(createIdempotencyKey());
   const payInFlight = useRef(false);
 
+  const checkoutItems = items ?? (artwork && license ? [{ artwork, license }] : []);
   const [method, setMethod] = useState<'card' | 'upi'>('card');
   const [step, setStep] = useState<'form' | '3ds' | 'processing'>('form');
   const [processing, setProcessing] = useState(false);
@@ -53,11 +68,16 @@ const MockCheckoutModal = ({ artwork, license, onClose, onSuccess }: MockCheckou
   const [name, setName] = useState('Test User');
   const [upiId, setUpiId] = useState('success@razorpay');
 
-  const initialPrice = artwork.marketplace?.price ?? 0;
+  const initialPrice = checkoutItems.reduce(
+    (total, item) => total + (item.artwork.marketplace?.price ?? 0),
+    0
+  );
   const [quotedPrice, setQuotedPrice] = useState(initialPrice);
+  const [quotedItems, setQuotedItems] = useState(checkoutItems);
 
-  const preview =
-    artwork.files?.preview || artwork.previewUrl || artwork.imageUrl;
+  const preview = checkoutItems[0]?.artwork.files?.preview
+    || checkoutItems[0]?.artwork.previewUrl
+    || checkoutItems[0]?.artwork.imageUrl;
 
   const sessionExpired = useMemo(
     () => Date.now() - openedAt.current > CHECKOUT_TTL_MS,
@@ -88,28 +108,86 @@ const MockCheckoutModal = ({ artwork, license, onClose, onSuccess }: MockCheckou
     setError('');
 
     try {
-      const quote = await api.getCheckoutQuote(artwork.id, license);
-      const serverAmount = quote.amount ?? quote.price;
-      if (!quote.forSale) {
-        setError('This artwork is no longer for sale.');
-        setStep('form');
-        return;
-      }
-      if (serverAmount !== undefined && Math.abs(serverAmount - quotedPrice) > 0.01) {
-        setQuotedPrice(serverAmount);
-        setError('Price was updated. Review the amount and try again.');
-        setStep('form');
-        return;
+      if (items) {
+        const quotes = await Promise.all(
+          checkoutItems.map((item) => api.getCheckoutQuote(item.artwork.id, item.license))
+        );
+        const unavailableIndex = quotes.findIndex((quote) => !quote.forSale);
+        if (unavailableIndex >= 0) {
+          setError(`${checkoutItems[unavailableIndex].artwork.title || 'An artwork'} is no longer for sale.`);
+          setStep('form');
+          return;
+        }
+        const currentQuotes = checkoutItems.map((item, index) => {
+          const amount = Number(
+            quotes[index].amount ?? quotes[index].price ?? item.artwork.marketplace?.price ?? 0
+          );
+          return {
+            ...item,
+            artwork: {
+              ...item.artwork,
+              marketplace: { ...item.artwork.marketplace, price: amount },
+            },
+          };
+        });
+        setQuotedItems(currentQuotes);
+        const serverAmount = currentQuotes.reduce(
+          (total, item) => total + (item.artwork.marketplace?.price ?? 0),
+          0
+        );
+        if (Math.abs(serverAmount - quotedPrice) > 0.01) {
+          setQuotedPrice(serverAmount);
+          setError('Cart prices were updated. Review the total and try again.');
+          setStep('form');
+          return;
+        }
+      } else {
+        const item = checkoutItems[0];
+        const quote = await api.getCheckoutQuote(item.artwork.id, item.license);
+        const serverAmount = quote.amount ?? quote.price;
+        if (!quote.forSale) {
+          setError('This artwork is no longer for sale.');
+          setStep('form');
+          return;
+        }
+        if (serverAmount !== undefined && Math.abs(serverAmount - quotedPrice) > 0.01) {
+          setQuotedPrice(serverAmount);
+          setError('Price was updated. Review the amount and try again.');
+          setStep('form');
+          return;
+        }
       }
 
       await new Promise((r) => setTimeout(r, 900));
-      await api.purchaseArtwork(artwork.id, license, idempotencyKey.current);
+      if (items) {
+        await api.purchaseArtworks(
+          checkoutItems.map((item) => ({
+            artworkId: item.artwork.id,
+            license: item.license,
+          })),
+          idempotencyKey.current
+        );
+      } else {
+        const item = checkoutItems[0];
+        await api.purchaseArtwork(item.artwork.id, item.license, idempotencyKey.current);
+      }
       onSuccess();
       onClose();
     } catch (err: unknown) {
-      const axiosErr = err as { response?: { data?: { error?: string }; status?: number } };
-      if (axiosErr.response?.status === 409) {
+      const axiosErr = err as {
+        response?: {
+          data?: { error?: string; purchases?: Array<{ artworkId?: string }> };
+          status?: number;
+        };
+      };
+      if (axiosErr.response?.status === 409 && !items) {
         onSuccess();
+        onClose();
+        return;
+      }
+      const partialPurchases = axiosErr.response?.data?.purchases;
+      if (items && onPartial && partialPurchases?.length) {
+        onPartial(partialPurchases);
         onClose();
         return;
       }
@@ -244,20 +322,50 @@ const MockCheckoutModal = ({ artwork, license, onClose, onSuccess }: MockCheckou
             </div>
           ) : (
             <div className="p-5 space-y-4">
-              <div className="flex gap-3">
-                {preview && (
-                  <img src={preview} alt="" className="w-16 h-16 rounded-lg object-cover" />
-                )}
-                <div className="flex-1 min-w-0">
-                  <p className="font-medium text-gray-900 dark:text-white truncate">
-                    {artwork.title || 'Artwork'}
-                  </p>
-                  <p className="text-sm text-gray-500 capitalize">{license} license</p>
-                  <p className="text-lg font-bold text-indigo-600 dark:text-indigo-400 mt-1">
-                    ${quotedPrice.toFixed(2)}
+              {items ? (
+                <div className="space-y-2">
+                  <div className="max-h-40 space-y-2 overflow-y-auto">
+                    {quotedItems.map((item) => (
+                      <div key={item.artwork.id} className="flex items-center gap-3">
+                        {(item.artwork.files?.preview || item.artwork.previewUrl || item.artwork.imageUrl) && (
+                          <img
+                            src={item.artwork.files?.preview || item.artwork.previewUrl || item.artwork.imageUrl}
+                            alt=""
+                            className="h-12 w-12 rounded-lg object-cover"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-gray-900 dark:text-white">
+                            {item.artwork.title || 'Artwork'}
+                          </p>
+                          <p className="text-xs text-gray-500 capitalize">{item.license} license</p>
+                        </div>
+                        <span className="text-sm font-medium text-gray-900 dark:text-white">
+                          ${(item.artwork.marketplace?.price ?? 0).toFixed(2)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="border-t border-gray-200 pt-2 text-lg font-bold text-indigo-600 dark:border-gray-700 dark:text-indigo-400">
+                    Cart total: ${quotedPrice.toFixed(2)}
                   </p>
                 </div>
-              </div>
+              ) : (
+                <div className="flex gap-3">
+                  {preview && (
+                    <img src={preview} alt="" className="w-16 h-16 rounded-lg object-cover" />
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <p className="font-medium text-gray-900 dark:text-white truncate">
+                      {checkoutItems[0]?.artwork.title || 'Artwork'}
+                    </p>
+                    <p className="text-sm text-gray-500 capitalize">{checkoutItems[0]?.license} license</p>
+                    <p className="text-lg font-bold text-indigo-600 dark:text-indigo-400 mt-1">
+                      ${quotedPrice.toFixed(2)}
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {sessionExpired && (
                 <p className="text-sm text-red-600">Session expired — close and reopen checkout.</p>
